@@ -120,6 +120,14 @@ If you are reporting a problem, send this file.
 
 Twelve generated shapes plus four external sources (ILDA, vectoriser,
 text, and a hand-drawn custom polygon — covered under *Sources* below).
+
+Shapes with settings of their own (wave, scope, 3d, and the four sources)
+show them in the **Parameters** panel, at the top of the last column, titled
+with the shape's name. It shows only the current shape's settings, and
+disappears for shapes that have none: those use just ratio A, ratio B and
+morph in Geometry. To reach a source's controls (choose an ILDA file, start
+the webcam), pick its shape button first. Dropping a `.ild` file or an image
+anywhere on the page still works from any shape.
 The maths shapes — lissajous,
 rose, hypotrochoid, wave, harmonograph, polygon, scope, superformula,
 maurer, knot, 3d and fluid — share the
@@ -135,11 +143,11 @@ heptagram, and so on. Points are spaced by arc length, so edges scan at
 even brightness.
 
 **Wave**: draws a classic oscillator waveform across the field — sine,
-triangle, saw, square or pulse, chosen in the Wave shape panel (column
-3). Ratio A sets the number of cycles; morph controls amplitude (or duty
-cycle, for pulse).
+triangle, saw, square or pulse, chosen in the Parameters panel. Ratio A
+sets the number of cycles; morph controls amplitude (or duty cycle, for
+pulse).
 
-**Scope** (Scope panel, column 3, `scope` shape only): an audio visualiser with
+**Scope** (Parameters panel): an audio visualiser with
 five modes, selectable by button — *waveform* (classic oscilloscope
 trace), *vu meter* (level bar that grows with loudness), *spectrum*
 (bass/mid/high skyline from the FFT), *radial* (waveform wrapped around a
@@ -164,7 +172,7 @@ to cross the field, so it comes out soft and dim. If you want the dense
 ones sharp, raise the point count (Settings, or the per-pattern override)
 and accept the lower frame rate.
 
-**3D** (3D Solid panel, column 3): eight wireframe solids — sphere, box,
+**3D** (Parameters panel): eight wireframe solids — sphere, box,
 torus, pyramid, cone, cylinder, octahedron and tetrahedron — picked by
 button. Ratio A is the detail: spiral turns for the sphere, coil turns
 for the torus, base sides for the pyramid, slant lines for the cone,
@@ -464,7 +472,7 @@ These three feed the render pipeline instead of a generated shape — and
 every effect above (spin, size, position, colour, dotify, duplicator,
 sweep, flips) still composes on top.
 
-**ILDA import** (ILDA panel, column 3): plays standard `.ild` laser files
+**ILDA import** (Parameters panel, `ilda` shape): plays standard `.ild` laser files
 — all point formats (2D/3D, indexed and true colour, embedded palettes;
 files without a palette get an approximation of the ILDA 64-colour
 palette). Pick a file from the dropdown (this switches the shape to
@@ -478,7 +486,7 @@ the synth shapes, ILDA files can contain beam dwells — the importer scans
 for long runs of lit points at one coordinate and prints a warning; treat
 warned files with care at full power.
 
-**Vectoriser** (Vectoriser panel, column 3): traces the edges of images
+**Vectoriser** (Parameters panel, `vector` shape): traces the edges of images
 or live webcam video and scans them as laser paths, coloured by sampling
 the source — point a camera at someone and the beam draws their outline
 in their own colours. Two sources: drop/upload an image, or pick a camera
@@ -492,18 +500,17 @@ Requires `opencv-python-headless`; without it the panel just reports the
 missing dependency. If the projected image flickers, lower detail, raise
 threshold, or raise `--pps`.
 
-**Text** (block under the visualiser): type a string and it's projected
+**Text** (Parameters panel, `text` shape): type a string and it's projected
 as laser text in one of three single-stroke vector fonts — plain, script
 (italic), or bold (outline). The fonts are Hershey-style single strokes
 (no fills), so they scan efficiently. Macron vowels for te reo Māori are
 supported (ā ē ī ō ū); the **ā** button adds a macron to the last vowel
 typed. Selecting text switches the shape to `text`.
 
-The panel is collapsed by default — click the header to open it, or just
-hit the **text** shape button, which opens the panel and puts the cursor
-in the box for you.
+Hit the **text** shape button and the text box appears in the Parameters
+panel with the cursor already in it.
 
-**Custom shape** (Custom Shape panel, column 3): click EDIT POINTS… to
+**Custom shape** (Parameters panel, `custom` shape): click EDIT POINTS… to
 open a point editor and draw your own polygon — straight edges connect
 the points in the order you click them, closing back to the first one.
 ADD mode places a new point on each click; SELECT lets you click-and-drag
@@ -511,6 +518,22 @@ an existing point to reposition it; DELETE removes a clicked point.
 UNDO LAST and CLEAR ALL round out editing. USE SHAPE applies the points
 and switches to the `custom` shape (CLOSE discards the edit instead).
 Points are capped at 64 and saved/restored with the pattern.
+
+**LIVE EDIT** (amber when on) sends every change to the output as you
+make it, including while you drag a point, and draws the real beam under
+your points in the editor. Because that is the actual output, size, spin,
+position and the effects all show, so the beam only sits exactly on your
+points at full size with everything else neutral. It goes wherever the
+output goes: **if the laser is armed, it is drawing your edits live**.
+CLOSE (or Escape) still means discard: it puts back the shape and points
+that were playing when you opened the editor. USE SHAPE keeps them, and
+switching LIVE EDIT off mid-edit also puts the old ones back. The toggle
+stays as you left it between openings, so reopening the editor with LIVE
+EDIT on switches the output to your shape straight away.
+
+Points dragged on top of each other (or very close) draw a small circle
+there instead of a line. A polygon with no length would put the whole
+frame on one spot, which is a parked beam.
 
 ### Pattern bank
 
@@ -541,7 +564,7 @@ button shows the bound note (e.g. D2); click to re-learn, shift-click to
 clear. Pattern bindings take priority over the built-in shape-select
 notes and are stored with the pattern in `patterns.json`.
 
-**Per-pattern PPS / points** (bottom of column 3): optional per-pattern
+**Per-pattern PPS / points** (last column, under Parameters): optional per-pattern
 overrides for scan rate and point count. Leave them blank to use the
 system settings; enter a value to pin it to the next pattern you save.
 Stored with the pattern and restored on load, cleared automatically by

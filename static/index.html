@@ -151,6 +151,8 @@
   }
   #custom-canvas { background: #000; border: 1px solid var(--panel-edge);
     border-radius: 4px; touch-action: none; cursor: crosshair; }
+  #custom-canvas.live { border-color: #f59e0b; }
+  #custom-live.active { background: #f59e0b; color: #0a0c11; font-weight: 600; }
   #status { margin-left: auto; color: var(--ink-dim); font-size: .78rem; letter-spacing: .05em; margin-right: .6rem; }
   .mdot { display: inline-block; width: .55em; height: .55em;
           border-radius: 50%; background: var(--track);
@@ -208,7 +210,6 @@
   .hue-swatches button.active { outline: 2px solid var(--ink); outline-offset: 1px; }
 
   /* ---- text panel (under visualiser) ---- */
-  #text-panel { max-width: min(100%, 479px); margin: 1rem auto 0; }
   #mask-panel { max-width: min(100%, 479px); margin: 1rem auto 0; }
   .text-row { display: flex; gap: .4rem; }
   .text-row textarea {
@@ -377,14 +378,14 @@
   .panel.bypassed .fader, .panel.bypassed .toggles,
   .panel.bypassed .osc-row, .panel.bypassed .aud-routes,
   .panel.bypassed .meters, .panel.bypassed .scope-modes { opacity: .35; }
-  /* ---- panels tied to one shape ----
-     Dimmed, deliberately not disabled. Picking an ILDA file, drawing a
-     custom polygon or starting the vectoriser is what *switches* to that
-     shape (see webui.py's ilda_select / custom_points_set), so locking
-     these until their shape is current would make them unreachable. */
-  .panel[data-shape].shape-inactive > *:not(h2) { opacity: .38; }
-  .panel[data-shape].shape-inactive > h2 { color: #3d4657; }
-  .scope-modes.shape-inactive { opacity: .38; }
+  /* ---- Parameters panel: the current shape's own settings ----
+     One section per shape that has any; only the current shape's shows,
+     and the whole panel is hidden for shapes with none. Hidden, not
+     dimmed: each of these shapes has a button in the Shape panel, so
+     picking it first is the way in (and ILDA files and images can still
+     be dropped anywhere on the page). */
+  #params-shape { color: var(--accent); margin-left: .4em; }
+  .param-sec[hidden], #params-panel[hidden] { display: none; }
 
   .danger-note { border-left: 2px solid var(--danger); padding-left: .55rem;
     color: var(--ink); }
@@ -545,24 +546,6 @@ Settings → Laser output">MAX <b id="cap-val">5%</b></span>
       <div id="blank-veil">BLANKED</div>
     </div>
 
-    <div class="panel collapsible collapsed" id="text-panel">
-      <h2><button class="panel-toggle" aria-expanded="false"
-                  aria-controls="text-body">Text</button></h2>
-      <div class="panel-body" id="text-body">
-      <div class="text-row">
-        <textarea id="text-input" rows="4" maxlength="140"
-                  placeholder="type to project… (up to 4 lines)"
-                  autocomplete="off" spellcheck="false"></textarea>
-        <button id="text-macron" title="insert macron vowel">ā</button>
-      </div>
-      <div class="text-styles" id="text-styles">
-        <button data-s="0" class="active">plain</button>
-        <button data-s="1">script</button>
-        <button data-s="2">bold</button>
-      </div>
-      </div>
-    </div>
-
     <div class="panel collapsible collapsed" id="mask-panel">
       <h2><button class="panel-toggle" aria-expanded="false"
                   aria-controls="mask-body">Mask</button></h2>
@@ -683,57 +666,67 @@ speed.">UNIPOLAR</button>
       </div>
     </div>
     <div class="ccol">
-      <div class="panel" data-shape="wave">
-        <h2>Wave shape</h2>
-        <div class="osc-row">
-          <select id="wave-type" title="waveform for the 'wave' shape"></select>
+      <div class="panel" id="params-panel" hidden>
+        <h2>Parameters <span id="params-shape"></span></h2>
+        <div class="param-sec" data-shape="text" hidden>
+          <div class="text-row">
+            <textarea id="text-input" rows="4" maxlength="140"
+                      placeholder="type to project… (up to 4 lines)"
+                      autocomplete="off" spellcheck="false"></textarea>
+            <button id="text-macron" title="insert macron vowel">ā</button>
+          </div>
+          <div class="text-styles" id="text-styles">
+            <button data-s="0" class="active">plain</button>
+            <button data-s="1">script</button>
+            <button data-s="2">bold</button>
+          </div>
         </div>
-        <div class="map-hint" style="margin:0">cycles = ratio A · amplitude/duty = morph</div>
-      </div>
-      <div class="panel" data-shape="scope">
-        <h2>Scope</h2>
-        <div class="mode-grid" id="scope-modes"></div>
-      </div>
-      <div class="panel" data-shape="3d">
-        <h2>3D Solid</h2>
-        <div class="mode-grid" id="prim3d-modes"></div>
-        <div class="map-hint" style="margin:.5rem 0 0">detail = ratio A ·
-          proportion = morph. Tilt, tumble and perspective in Effects turn it
-          — the solid is drawn in 3D and projected, so it has real
-          parallax.</div>
-      </div>
-      <div class="panel" data-shape="custom">
-        <h2>Custom Shape</h2>
-        <div class="ilda-row">
-          <button id="custom-edit" style="flex:1">EDIT POINTS…</button>
+        <div class="param-sec" data-shape="wave" hidden>
+          <div class="osc-row">
+            <select id="wave-type" title="waveform for the 'wave' shape"></select>
+          </div>
+          <div class="map-hint" style="margin:0">cycles = ratio A · amplitude/duty = morph</div>
         </div>
-        <div class="ilda-status" id="custom-hint">0 points saved</div>
-      </div>
-      <div class="panel" data-shape="ilda">
-        <h2>ILDA</h2>
-        <div class="ilda-row">
-          <select id="ilda-file"><option value="">— no file —</option></select>
-          <button id="ilda-upload" title="or drag a .ild file anywhere onto the page">UPLOAD</button>
-          <input id="ilda-input" type="file" accept=".ild,.ILD" hidden>
+        <div class="param-sec" data-shape="scope" hidden>
+          <div class="mode-grid" id="scope-modes"></div>
         </div>
-        <div id="ildap"></div>
-        <div class="toggles" id="ilda-mode">
-          <button data-v="0">LOOP</button>
-          <button data-v="1">PING-PONG</button>
-          <button data-v="2">SINGLE</button>
+        <div class="param-sec" data-shape="3d" hidden>
+          <div class="mode-grid" id="prim3d-modes"></div>
+          <div class="map-hint" style="margin:.5rem 0 0">detail = ratio A ·
+            proportion = morph. Tilt, tumble and perspective in Effects turn it
+            — the solid is drawn in 3D and projected, so it has real
+            parallax.</div>
         </div>
-        <div class="ilda-status" id="ilda-status"></div>
-      </div>
-      <div class="panel" data-shape="vector">
-        <h2>Vectoriser</h2>
-        <div class="ilda-row">
-          <select id="vec-cam"><option value="">source: off</option></select>
-          <button id="vec-upload" title="or drag an image anywhere onto the page">IMAGE</button>
-          <input id="vec-input" type="file"
-                 accept=".png,.jpg,.jpeg,.webp,.bmp,.gif" hidden>
+        <div class="param-sec" data-shape="custom" hidden>
+          <div class="ilda-row">
+            <button id="custom-edit" style="flex:1">EDIT POINTS…</button>
+          </div>
+          <div class="ilda-status" id="custom-hint">0 points saved</div>
         </div>
-        <div id="vec"></div>
-        <div class="ilda-status" id="vec-status"></div>
+        <div class="param-sec" data-shape="ilda" hidden>
+          <div class="ilda-row">
+            <select id="ilda-file"><option value="">— no file —</option></select>
+            <button id="ilda-upload" title="or drag a .ild file anywhere onto the page">UPLOAD</button>
+            <input id="ilda-input" type="file" accept=".ild,.ILD" hidden>
+          </div>
+          <div id="ildap"></div>
+          <div class="toggles" id="ilda-mode">
+            <button data-v="0">LOOP</button>
+            <button data-v="1">PING-PONG</button>
+            <button data-v="2">SINGLE</button>
+          </div>
+          <div class="ilda-status" id="ilda-status"></div>
+        </div>
+        <div class="param-sec" data-shape="vector" hidden>
+          <div class="ilda-row">
+            <select id="vec-cam"><option value="">source: off</option></select>
+            <button id="vec-upload" title="or drag an image anywhere onto the page">IMAGE</button>
+            <input id="vec-input" type="file"
+                   accept=".png,.jpg,.jpeg,.webp,.bmp,.gif" hidden>
+          </div>
+          <div id="vec"></div>
+          <div class="ilda-status" id="vec-status"></div>
+        </div>
       </div>
       <div class="panel">
         <h2>Per-pattern PPS / points</h2>
@@ -894,7 +887,11 @@ speed.">UNIPOLAR</button>
     </div>
     <div class="map-hint">ADD: click empty space to add a point. SELECT:
       click a point to select it, drag to move. DELETE: click a point to
-      remove it. Points connect in click order, closing back to the first.</div>
+      remove it. Points connect in click order, closing back to the first.<br>
+      LIVE EDIT sends every change to the output as you make it (the scope,
+      the monitor and, if armed, the laser) and draws the real beam under your
+      points, so size, spin and position show as they will play. CLOSE puts
+      back what was playing before; USE SHAPE keeps it.</div>
     <div class="geom-wrap">
       <canvas id="custom-canvas" width="400" height="400"></canvas>
     </div>
@@ -906,6 +903,7 @@ speed.">UNIPOLAR</button>
     <div class="toggles">
       <button id="custom-undo">UNDO LAST</button>
       <button id="custom-clear">CLEAR ALL</button>
+      <button id="custom-live" title="Send every edit to the output as you make it, including the laser if armed">LIVE EDIT</button>
     </div>
     <div class="bank-row" style="margin-top:.8rem">
       <span class="ilda-status" id="custom-count" style="flex:1">0 points</span>
@@ -1036,7 +1034,7 @@ const fmt = (v, step) => step >= 1 ? String(Math.round(v)) : (+v).toFixed(2);
 /* ---------------- shape buttons + blank ---------------- */
 const shapesEl = document.getElementById("shapes");
 /* ---------------- collapsible panels ---------------- */
-// Text and Mask start collapsed — they're occasional-use, and the stage
+// Mask starts collapsed — they're occasional-use, and the stage
 // column reads better without them expanded by default.
 function setPanelOpen(panel, open) {
   if (!panel) return;
@@ -1061,11 +1059,11 @@ function buildShapes(names) {
     b.textContent = n;
     b.addEventListener("click", () => {
       send({ type: "shape", index: i });
+      // Show its settings now rather than when the state echo arrives,
+      // so the text box below is visible (and focusable) immediately.
+      updateShapePanels(n);
       // picking the text shape is a request to type something
-      if (n === "text") {
-        setPanelOpen(document.getElementById("text-panel"), true);
-        textInput.focus();
-      }
+      if (n === "text") textInput.focus();
     });
     shapesEl.appendChild(b);
     return b;
@@ -1094,15 +1092,21 @@ for (const key of TOGGLES) {
 }
 
 /* ---------------- shape-specific panels ---------------- */
-/* Panels that only do anything for one shape are dimmed when another is
-   selected. Dimmed, not disabled: choosing an ILDA file, drawing a custom
-   polygon or starting the vectoriser is what switches the engine to that
-   shape in the first place, so locking them would make those shapes
-   unreachable. This is a legibility cue, not a gate. */
-const shapePanels = [...document.querySelectorAll(".panel[data-shape]")];
+/* The Parameters panel shows only the current shape's section, and hides
+   itself for shapes that have no settings of their own. See the CSS note
+   on .param-sec for why hiding is safe here. */
+const paramSecs = [...document.querySelectorAll(".param-sec")];
+const paramsPanel = document.getElementById("params-panel");
+const paramsShape = document.getElementById("params-shape");
 function updateShapePanels(current) {
-  for (const p of shapePanels)
-    p.classList.toggle("shape-inactive", p.dataset.shape !== current);
+  let any = false;
+  for (const sec of paramSecs) {
+    const on = sec.dataset.shape === current;
+    sec.hidden = !on;
+    any = any || on;
+  }
+  paramsPanel.hidden = !any;
+  paramsShape.textContent = any ? "· " + current : "";
 }
 
 /* ---------------- per-panel enable/bypass switches ---------------- */
@@ -1531,6 +1535,13 @@ let editPoints = [];      // working copy while the modal is open
 let customMode = "add";
 let customSelected = -1;
 let customDragging = false;
+// LIVE EDIT: edits go to the engine as they are made. What was playing when
+// the modal opened is kept so CLOSE can still mean "discard".
+let customLive = false;
+let customLiveDirty = false;   // something has been sent since opening
+let customOpenPoints = [], customOpenShape = 0;
+let customSendTimer = null, customSendLast = 0;
+let customBeam = null;         // last output frame, [x, y, r, g, b] in [-1,1]
 
 function customToCanvas([x, y]) {
   const span = CW - 2 * CPAD;
@@ -1557,9 +1568,30 @@ function drawCustom() {
   cctx.moveTo(CPAD, CW / 2); cctx.lineTo(CW - CPAD, CW / 2);
   cctx.strokeStyle = "#1c2230"; cctx.stroke();
 
+  if (customLive && customBeam) {
+    // The real output, under the points. Same additive glow as the scope,
+    // and — as everywhere on these canvases — back to source-over after.
+    cctx.globalCompositeOperation = "lighter";
+    cctx.lineWidth = 2; cctx.lineCap = "round";
+    let prev = null;
+    for (const pt of customBeam) {
+      const [x, y] = customToCanvas(pt);
+      if (prev && (prev[2] | prev[3] | prev[4])) {
+        cctx.strokeStyle = `rgba(${prev[2]},${prev[3]},${prev[4]},0.85)`;
+        cctx.beginPath(); cctx.moveTo(prev[5], prev[6]); cctx.lineTo(x, y);
+        cctx.stroke();
+      }
+      prev = [pt[0], pt[1], pt[2], pt[3], pt[4], x, y];
+    }
+    cctx.globalCompositeOperation = "source-over";
+    cctx.lineCap = "butt";
+  }
+
   if (editPoints.length) {
     const px = editPoints.map(customToCanvas);
-    cctx.strokeStyle = "#d8e6f2"; cctx.lineWidth = 1.5;
+    // translucent while live, so the beam underneath reads through
+    cctx.strokeStyle = customLive ? "rgba(216,230,242,0.4)" : "#d8e6f2";
+    cctx.lineWidth = 1.5;
     cctx.beginPath();
     cctx.moveTo(px[0][0], px[0][1]);
     for (let i = 1; i < px.length; i++) cctx.lineTo(px[i][0], px[i][1]);
@@ -1591,7 +1623,7 @@ customCanvas.addEventListener("pointerdown", (e) => {
   const [px, py] = customEventPos(e);
   const hit = customHitTest(px, py);
   if (customMode === "delete") {
-    if (hit >= 0) { editPoints.splice(hit, 1); customSelected = -1; drawCustom(); }
+    if (hit >= 0) { editPoints.splice(hit, 1); customSelected = -1; customEdited(true); }
     return;
   }
   if (customMode === "select") {
@@ -1607,15 +1639,18 @@ customCanvas.addEventListener("pointerdown", (e) => {
   if (editPoints.length >= MAX_CUSTOM_POINTS) return;
   editPoints.push(customFromCanvas(px, py));
   customSelected = editPoints.length - 1;
-  drawCustom();
+  customEdited(true);
 });
 customCanvas.addEventListener("pointermove", (e) => {
   if (!customDragging || customSelected < 0) return;
   const [px, py] = customEventPos(e);
   editPoints[customSelected] = customFromCanvas(px, py);
-  drawCustom();
+  customEdited(false);
 });
-function customEndDrag() { customDragging = false; }
+function customEndDrag() {
+  if (customDragging) customEdited(true);   // land exactly where it was let go
+  customDragging = false;
+}
 customCanvas.addEventListener("pointerup", customEndDrag);
 customCanvas.addEventListener("pointercancel", customEndDrag);
 
@@ -1627,26 +1662,79 @@ for (const b of customModeBtns) {
   });
 }
 document.getElementById("custom-undo").addEventListener("click", () => {
-  editPoints.pop(); customSelected = -1; drawCustom();
+  editPoints.pop(); customSelected = -1; customEdited(true);
 });
 document.getElementById("custom-clear").addEventListener("click", () => {
-  editPoints = []; customSelected = -1; drawCustom();
+  editPoints = []; customSelected = -1; customEdited(true);
 });
+
+/* Every edit lands here. With LIVE EDIT on it is also sent — throttled,
+   not debounced, so a drag streams at ~20 Hz instead of waiting for the
+   pointer to stop (the mask editor debounces; that is wrong for this). */
+const CUSTOM_SEND_MS = 50;
+function customEdited(now) {
+  drawCustom();
+  if (!customLive) return;
+  const fire = () => {
+    clearTimeout(customSendTimer);
+    customSendTimer = null;
+    customSendLast = Date.now();
+    customLiveDirty = true;
+    send({ type: "custom_points_set", points: editPoints });
+  };
+  const wait = CUSTOM_SEND_MS - (Date.now() - customSendLast);
+  if (now || wait <= 0) fire();
+  else if (!customSendTimer) customSendTimer = setTimeout(fire, wait);
+}
+/* Put back what was playing when the modal opened. custom_points_set
+   switches the engine to the custom shape, so the shape goes back after. */
+function customRevert() {
+  clearTimeout(customSendTimer);
+  customSendTimer = null;
+  if (!customLiveDirty) return;
+  customLiveDirty = false;
+  send({ type: "custom_points_set", points: customOpenPoints });
+  if (shapeNames[customOpenShape] !== "custom")
+    send({ type: "shape", index: customOpenShape });
+}
+function customSetLive(on) {
+  customLive = on;
+  customLiveBtn.classList.toggle("active", on);
+  customCanvas.classList.toggle("live", on);
+  customBeam = null;
+  if (on) customEdited(true); else { customRevert(); drawCustom(); }
+}
+const customLiveBtn = document.getElementById("custom-live");
+customLiveBtn.addEventListener("click", () => customSetLive(!customLive));
+function customClose() {
+  customRevert();
+  customBeam = null;
+  customModal.hidden = true;
+}
 document.getElementById("custom-edit").addEventListener("click", () => {
   editPoints = customPoints.map(p => p.slice());
+  customOpenPoints = customPoints.map(p => p.slice());
+  customOpenShape = lastP.shape | 0;
+  customLiveDirty = false;
+  customBeam = null;
   customSelected = -1;
   customMode = "add";
   customModeBtns.forEach(x => x.classList.toggle("active", x.dataset.m === "add"));
   customModal.hidden = false;
-  drawCustom();
+  // LIVE EDIT stays as it was left, so reopening carries straight on; if it
+  // is on, the current points go out at once.
+  if (customLive) customEdited(true); else drawCustom();
 });
-document.getElementById("custom-close").addEventListener("click", () =>
-  customModal.hidden = true);
+document.getElementById("custom-close").addEventListener("click", customClose);
 customModal.addEventListener("click", (e) => {
-  if (e.target === customModal) customModal.hidden = true;
+  if (e.target === customModal) customClose();
 });
 document.getElementById("custom-apply").addEventListener("click", () => {
+  clearTimeout(customSendTimer);
+  customSendTimer = null;
+  customLiveDirty = false;            // kept: nothing to put back
   send({ type: "custom_points_set", points: editPoints });
+  customBeam = null;
   customModal.hidden = true;
 });
 
@@ -2036,7 +2124,8 @@ document.getElementById("close-settings").addEventListener("click", () =>
 modal.addEventListener("click", (e) => { if (e.target === modal) modal.hidden = true; });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
-    modal.hidden = true; aboutModal.hidden = true; customModal.hidden = true;
+    modal.hidden = true; aboutModal.hidden = true;
+    if (!customModal.hidden) customClose();   // discards live edits too
   }
 });
 
@@ -2464,6 +2553,16 @@ function onFrame(buf) {
   ctx.globalCompositeOperation = "source-over";
   ctx.fillStyle = "rgba(0,0,0,0.32)";
   ctx.fillRect(0, 0, W, H);
+
+  if (customLive && !customModal.hidden) {
+    const beam = new Array(n);
+    for (let i = 0, o = 6; i < n; i++, o += 7)
+      beam[i] = [dv.getUint16(o, true) / 2047.5 - 1,
+                 dv.getUint16(o + 2, true) / 2047.5 - 1,
+                 dv.getUint8(o + 4), dv.getUint8(o + 5), dv.getUint8(o + 6)];
+    customBeam = beam;
+    drawCustom();
+  }
 
   if (n < 2) { drawMaskOverlay(); return; }
   ctx.globalCompositeOperation = "lighter";

@@ -3,6 +3,35 @@
 All notable changes to this project are documented here. This project
 adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.13.0] — 2026-12-04
+
+### Added
+
+- **LIVE EDIT in the custom shape editor.** Every edit goes to the output
+  as it is made (throttled to ~20 Hz while dragging), and the real beam is
+  drawn under the points. CLOSE and Escape still discard: they put back
+  the shape and points that were playing when the editor opened.
+- Starter patterns **Flake** (a custom polygon) and **cone**; **VU-1**
+  updated.
+
+### Changed
+
+- **The per-shape panels are now one Parameters panel** at the top of the
+  last column. It shows only the current shape's settings, titled with
+  its name, and hides itself for shapes that have none. Other shapes'
+  panels are hidden rather than dimmed, so the column is quieter.
+- **The Text panel moved into Parameters**, from under the scope, and
+  shows only for the `text` shape. Picking `text` shows the box and puts
+  the cursor in it at once, without waiting for the server's state update.
+
+### Fixed
+
+- **A custom polygon whose points all coincide no longer parks the beam.**
+  It returned the whole frame on the first point. Points closer than a
+  minimum perimeter now draw a small circle where they are. LIVE EDIT
+  would have made this reachable while dragging, with the laser armed.
+- Escape closed the custom shape editor without going through CLOSE.
+
 ## [1.12.4] — 2026-11-11
 
 ### Added

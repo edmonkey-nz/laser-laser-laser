@@ -20,6 +20,10 @@ SHAPE_NAMES = ["lissajous", "rose", "hypotrochoid", "wave", "harmonograph",
 # silently rewrites the shape of every saved pattern.
 
 MAX_CUSTOM_POINTS = 64
+# Shortest closed perimeter a custom polygon may have, in normalised units,
+# before it is treated as degenerate. At 0.15 a two-point line is already
+# down to ~3 samples per DAC coordinate at the default size.
+CUSTOM_MIN_PERIM = 0.15
 
 
 def polygon(n, phase, p):
@@ -74,8 +78,16 @@ def custom_polygon(n, phase, points):
     vx, vy = pts[:, 0], pts[:, 1]
     seg = np.hypot(np.diff(vx), np.diff(vy))
     cum = np.concatenate([[0.0], np.cumsum(seg)])
-    if cum[-1] < 1e-9:
-        return np.full(n, vx[0]), np.full(n, vy[0])
+    if cum[-1] < CUSTOM_MIN_PERIM:
+        # Points on top of each other, or nearly: the whole frame would land
+        # on a handful of DAC coordinates, which is a parked beam. This used
+        # to return n copies of the first point outright. Live editing makes
+        # it easy to reach (drag one of two points onto the other, or both
+        # into the same clamped corner) while armed, so fall back to the
+        # small circle the <2-point case uses, centred where the points are.
+        t = np.linspace(0, TWO_PI, n, endpoint=False)
+        return (vx[:-1].mean() + 0.15 * np.cos(t),
+                vy[:-1].mean() + 0.15 * np.sin(t))
     s = np.linspace(0, cum[-1], n, endpoint=False)
     x = np.interp(s, cum, vx)
     y = np.interp(s, cum, vy)
@@ -480,6 +492,203 @@ def shape3d(n, phase, p):
     return _resample_closed3(x / mx, y / mx, z / mx, n)
 
 
+# ------------------------------------------------------------- landscape
+#
+# NOT REGISTERED. Built in 1.13.0 and withdrawn before release: at a normal
+# point budget the mesh has too many edges for the galvos to draw crisply,
+# and it read as soft. The generator, the engine's scroll accumulator and
+# the frame() branch are kept, unreachable; appending "landscape" to
+# SHAPE_NAMES is all it takes to bring it back.
+
+# Depth slots in the terrain mesh, nearest first. Fixed rather than on a
+# fader: ratio_a already spends the point budget on columns, and rows x
+# columns is what decides whether a frame draws crisply (see the MANUAL).
+LAND_ROWS = 8
+LAND_Z_NEAR = 1.0       # depth where the nearest slot has faded out
+LAND_DZ = 0.6           # row spacing in depth
+LAND_HALF_W = 1.0       # half-width of the terrain strip
+LAND_EYE_H = 1.8        # camera height above the valley floor
+LAND_FOCAL = 1.4        # lens: the bright near rows span the field
+LAND_Y_OFF = 0.75       # lifts the horizon into the top of the field
+# Fraction of the total depth over which the far end fades into darkness.
+LAND_FOG = 0.65
+# Share of the sample density a fully dark edge keeps, relative to a fully
+# lit one: dark edges are blanked travel, so they are crossed faster.
+LAND_DARK_WEIGHT = 0.15
+# Floor on a recycling row's share of the dark-travel budget. At zero, a
+# leaving row is crossed between two consecutive samples — a blanked jump
+# of up to a field width in one step. Above zero, the swap is not quite
+# seamless. 0.3 keeps the jump to a few samples (like the duplicator's
+# bridges) and the brightness step at the swap within ordinary
+# frame-to-frame variation.
+LAND_MIN_PRESENCE = 0.3
+# Rows per second per unit of ratio_b.
+LAND_SPEED = 0.25
+# The terrain repeats after this many rows. The engine wraps its scroll
+# accumulator here, and the lattice hash is periodic at the same length,
+# so the wrap is seamless — and the hash never sees arguments large enough
+# to lose float precision after a long show.
+LAND_PERIOD = 4096
+
+
+def _lattice_hash(i, j):
+    """Deterministic value in [0, 1) per lattice vertex. Keyed on the
+    *world* row, so a vertex keeps its height, jitter and everything else
+    as it travels toward the viewer."""
+    v = np.sin((i % LAND_PERIOD) * 12.9898 + j * 78.233) * 43758.5453
+    return v - np.floor(v)
+
+
+_LAND_TOURS = {}
+
+
+def _land_tour(rows, cols):
+    """Closed walk over the triangulated terrain grid, cached per size.
+
+    Vertex (j, c) is index j*cols + c; j = 0 is the nearest slot. Every
+    quad gets the same diagonal, which leaves exactly two odd-degree
+    vertices — the near-left corner (0, 0) and the far-right corner — and
+    doubling the left column plus the far row joins them. The far row was
+    chosen because it sits inside the fog, so most of that retrace is
+    dark. Retrace over blanked jumps, as with the 3D solids: see
+    _euler_tour."""
+    key = (rows, cols)
+    if key not in _LAND_TOURS:
+        v = lambda j, c: j * cols + c                       # noqa: E731
+        e = []
+        for j in range(rows):
+            for c in range(cols):
+                if c + 1 < cols:
+                    e.append((v(j, c), v(j, c + 1)))         # across
+                if j + 1 < rows:
+                    e.append((v(j, c), v(j + 1, c)))         # into depth
+                if j + 1 < rows and c + 1 < cols:
+                    e.append((v(j, c), v(j + 1, c + 1)))     # diagonal
+        e += [(v(j, 0), v(j + 1, 0)) for j in range(rows - 1)]
+        e += [(v(rows - 1, c), v(rows - 1, c + 1)) for c in range(cols - 1)]
+        _LAND_TOURS[key] = np.array(_euler_tour(e))
+    return _LAND_TOURS[key]
+
+
+def landscape(n, scroll, p):
+    """
+    Low-poly terrain flown over, fading into an unlit distance.
+
+    A triangulated height field in a strip ahead of the camera, scrolling
+    toward it. ratio_a is the mesh density (columns across), morph the
+    terrain — near-flat plain at 0, a valley between steep low-poly
+    mountains at 1. Speed comes from ratio_b via `scroll`, which the
+    engine accumulates (rows travelled) so a speed change never jumps.
+
+    Returns x, y and a per-sample `fade` in [0, 1], which frame() applies
+    to colour and intensity. That is the "unlit background": the far rows
+    fade to black, which is also what hides each new row arriving — it is
+    born at full distance, fully dark. The nearest slot fades out over its
+    last row of travel for the same reason in reverse: it is recycled to
+    the back when it reaches LAND_Z_NEAR, and must already be dark then.
+
+    The whole mesh is one closed tour (see _land_tour), resampled by
+    screen arc length weighted by brightness: even galvo speed along every
+    lit edge, faster blanked travel through the dark. Edges are shaded by
+    their dimmer end, and rows enter and leave in a way that keeps the
+    swap seamless — both explained where they happen below.
+    """
+    a = int(np.clip(round(p["ratio_a"]), 1, 12))
+    cols = int(np.clip(a + 3, 4, 12))
+    rows = LAND_ROWS
+    m = float(np.clip(p["morph"], 0.0, 1.0))
+    base = int(np.floor(scroll))
+    frac = scroll - base
+
+    j = np.repeat(np.arange(rows), cols).astype(float)
+    c = np.tile(np.arange(cols), rows).astype(float)
+    k = base + j                                    # world row of each slot
+    h1, h2 = _lattice_hash(k, c), _lattice_hash(k, c + 101.0)
+    h3, h4 = _lattice_hash(k, c + 211.0), _lattice_hash(k, c + 307.0)
+
+    # Depth of the slot itself, un-jittered — the fades use this, so a
+    # jittered vertex cannot still be lit at the moment its slot recycles.
+    d_slot = LAND_Z_NEAR + (j + 1.0 - frac) * LAND_DZ
+    xn = -1.0 + 2.0 * c / (cols - 1)
+    cell = 2.0 * LAND_HALF_W / (cols - 1)
+    wx = xn * LAND_HALF_W + (h1 - 0.5) * 0.6 * cell
+    wz = d_slot + (h2 - 0.5) * 0.5 * LAND_DZ
+    ridge = np.abs(xn) ** 1.6 * (0.5 + 0.8 * h3)
+    wy = (0.08 + 1.6 * m) * (ridge + 0.25 * h4)
+
+    sx = LAND_FOCAL * wx / wz
+    sy = LAND_FOCAL * (wy - LAND_EYE_H) / wz + LAND_Y_OFF
+
+    # Rows recycle in two phases, at both ends. The nearest slot stays lit
+    # for the first quarter of its last row of travel and fades to black
+    # over the second (a slower fade read as a dim foreground), then spends
+    # the second half *leaving* — its share of the sample budget (its
+    # presence) winds down to nothing while it is already dark. A new far
+    # row does the same in reverse: it arrives with no presence and no
+    # light, and gains its presence before the fog lets any light in.
+    # Both are needed for the swap to be seamless; see the weighting below.
+    z_far = LAND_Z_NEAR + rows * LAND_DZ
+    u_near = (d_slot - LAND_Z_NEAR) / LAND_DZ       # 1 -> 0 over slot 0
+    near = np.clip(4.0 * u_near - 2.0, 0.0, 1.0)
+    far = np.clip((z_far - d_slot) / (LAND_FOG * rows * LAND_DZ), 0.0, 1.0)
+    fade = near * far ** 1.5
+    presence = np.clip(np.minimum(2.0 * u_near,
+                                  2.0 * (z_far - d_slot) / LAND_DZ),
+                       0.0, 1.0)
+
+    # A recycling row also folds onto its neighbour as its presence goes.
+    # Without this the leaving row, by then the nearest and largest thing
+    # in view and partly off the field, is crossed in a few samples: a
+    # dark jump measured at 1.5 field widths in one step. Folded, the
+    # jumps shrink with the row. Presence is 1 whenever a row is lit at
+    # the near end, and the far row is fogged to under 3% while it unfolds,
+    # so the fold itself is never seen.
+    sx, sy = sx.reshape(rows, cols), sy.reshape(rows, cols)
+    g0, gf = presence[0], presence[-1]
+    sx[0] = sx[1] + (sx[0] - sx[1]) * g0
+    sy[0] = sy[1] + (sy[0] - sy[1]) * g0
+    sx[-1] = sx[-2] + (sx[-1] - sx[-2]) * gf
+    sy[-1] = sy[-2] + (sy[-1] - sy[-2]) * gf
+    sx, sy = sx.ravel(), sy.ravel()
+
+    tour = _land_tour(rows, cols)
+    tour = np.concatenate([tour, tour[:1]])
+    px, py, pf, pp = sx[tour], sy[tour], fade[tour], presence[tour]
+    # Each edge is shaded by the dimmer of its two ends, not a gradient
+    # between them. That is what keeps rows arriving and leaving
+    # invisible: every edge that touches a recycling row is fully dark at
+    # the instant it recycles, so the swap cannot pop. A gradient would
+    # leave the edges from the outgoing row half-lit as they vanished.
+    # Flat shading per facet edge also happens to be the low-poly look.
+    edge_f = np.minimum(pf[:-1], pf[1:])
+    edge_p = np.minimum(pp[:-1], pp[1:])
+    seg = np.hypot(np.diff(px), np.diff(py))
+    # Samples are spaced by arc length *weighted by brightness*. Lit edges
+    # share the budget evenly; dark edges are blanked travel and are
+    # crossed faster, at LAND_DARK_WEIGHT of the lit density.
+    #
+    # Plain arc length would make the frame pulse once per row. The dark
+    # near row is the longest thing on screen (partly off the field, too),
+    # and when it recycled its whole share of the samples would land back
+    # on the lit edges at once — measured at an 11-15% brightness step.
+    # Scaling the dark floor by presence winds that share down to zero
+    # *before* the swap instead, so the lit density changes continuously.
+    # The cost is that a leaving row's last few frames are crossed in a
+    # handful of samples: a short blanked jump, which is a travel move.
+    edge_p = LAND_MIN_PRESENCE + (1.0 - LAND_MIN_PRESENCE) * edge_p
+    w = seg * (LAND_DARK_WEIGHT * edge_p + (1.0 - LAND_DARK_WEIGHT) * edge_f)
+    cum = np.concatenate([[0.0], np.cumsum(w)])
+    # The strip always has width, so this cannot collapse; the weighted
+    # spacing is still the parked-beam guard (even spacing along every lit
+    # edge), so it is used rather than bypassed.
+    s = np.linspace(0, cum[-1], n, endpoint=False)
+    i = np.clip(np.searchsorted(cum, s, side="right") - 1, 0, len(seg) - 1)
+    t = (s - cum[i]) / np.maximum(w[i], 1e-12)
+    return (px[i] + t * (px[i + 1] - px[i]),
+            py[i] + t * (py[i + 1] - py[i]),
+            edge_f[i])
+
+
 SCOPE_MODES = ["waveform", "vu meter", "spectrum", "radial", "xy"]
 
 # parameters the oscillator (LFO) can modulate, and their display order.
@@ -783,6 +992,11 @@ class ShapeEngine:
         # in __init__: it is the one shape carrying a simulation, and a
         # session that never selects it should never pay for one.
         self.fluid = None
+        # Rows the "landscape" shape has flown, wrapped at LAND_PERIOD.
+        # (landscape is not registered at present; see its section.)
+        # Accumulated rather than derived from phase so that changing the
+        # speed changes the rate, not the position.
+        self.land_scroll = 0.0
 
     DISCRETE = {"shape", "mono", "flip_x", "flip_y",
                 "dup_mirror_x", "dup_mirror_y", "ilda_mode",
@@ -883,6 +1097,7 @@ class ShapeEngine:
         self.lfo_phase = 0.0
         self.sweep_x_phase = 0.0
         self.sweep_y_phase = 0.0
+        self.land_scroll = 0.0
         if self.fluid is not None:
             self.fluid.reset()
 
@@ -1148,6 +1363,7 @@ class ShapeEngine:
         name = SHAPE_NAMES[int(p["shape"]) % len(SHAPE_NAMES)]
         src_rgb = src_lit = None
         zc = None               # depth column, if the generator supplies one
+        fade = None             # per-sample brightness, if it supplies one
         if self.test_frame is not None:
             x, y, src_rgb, src_lit = self._resample_src(self.test_frame, n)
         elif name == "ilda":
@@ -1183,6 +1399,12 @@ class ShapeEngine:
             # budget, and arc-length spacing is a laser concern, not a
             # fluid one.
             x, y = _resample_closed(fx, fy, n)
+        elif name == "landscape":
+            # Stateful for the same reason as fluid: the scroll is
+            # accumulated, so it is advanced here and dt=0 freezes it.
+            speed = LAND_SPEED * float(np.clip(p_mod["ratio_b"], 1.0, 12.0))
+            self.land_scroll = (self.land_scroll + speed * dt) % LAND_PERIOD
+            x, y, fade = landscape(n, self.land_scroll, p_mod)
         else:
             fn = {"lissajous": lissajous, "rose": rose,
                   "hypotrochoid": hypotrochoid, "wave": wave,
@@ -1288,7 +1510,7 @@ class ShapeEngine:
             # only, so reading the raw dict here would make falloff
             # routable in the menu but inert in the beam
             falloff = 0.4 + 0.6 * p_mod["dup_scale"]  # per-copy scale
-            segs_x, segs_y, lit, rgb_segs = [], [], [], []
+            segs_x, segs_y, lit, rgb_segs, fade_segs = [], [], [], [], []
             copy_lit = src_lit if src_lit is not None                 else np.ones(len(xr), bool)
             mx = p["dup_mirror_x"] > 0.5
             my = p["dup_mirror_y"] > 0.5
@@ -1311,14 +1533,27 @@ class ShapeEngine:
                 lit += [copy_lit, np.zeros(bridge, bool)]
                 if src_rgb is not None:
                     rgb_segs += [src_rgb, np.zeros((bridge, 3), np.float32)]
+                if fade is not None:
+                    fade_segs += [fade, np.zeros(bridge)]
             xr = np.concatenate(segs_x)
             yr = np.concatenate(segs_y)
             lit = np.concatenate(lit)
             if src_rgb is not None:
                 src_rgb = np.concatenate(rgb_segs)
+            if fade is not None:
+                fade = np.concatenate(fade_segs)
         else:
             lit = src_lit if src_lit is not None else np.ones(len(xr), bool)
         total = len(xr)
+
+        # --- generator fade -------------------------------------------------
+        # A shape that fades parts of itself (landscape's distance fog) is
+        # still one closed path: the faded part is travelled, just dark.
+        # Samples at the bottom of the fade are blanked outright so they do
+        # not count as lit anywhere downstream (mono projector threshold,
+        # the dwell checks), rather than as lit at intensity zero.
+        if fade is not None:
+            lit = lit & (fade > 0.01)
 
         # --- dotify: chop the beam into dots --------------------------------
         if p_mod["dotify"] > 0.001:
@@ -1372,6 +1607,8 @@ class ShapeEngine:
                        + np.linspace(0, 1, total, endpoint=False)) % 1.0
             r, g, b = _hsv_to_rgb(hue, 1.0, bright)
         r, g, b = r * lit, g * lit, b * lit    # bridges/blanking stay dark
+        if fade is not None:
+            r, g, b = r * fade, g * fade, b * fade
 
         # --- comet chase: a brightness envelope travelling along the path --
         # Intensity only. The geometry and the point rate are untouched, so
@@ -1399,6 +1636,7 @@ class ShapeEngine:
         out[:, 3] = (g * 255).astype(np.int32)
         out[:, 4] = (b * 255).astype(np.int32)
         out[:, 5] = (lit * (env if env is not None else 1.0)
+                     * (fade if fade is not None else 1.0)
                      * int(np.clip(p["brightness"], 0, 1) * 255)
                      ).astype(np.int32)
         return out
