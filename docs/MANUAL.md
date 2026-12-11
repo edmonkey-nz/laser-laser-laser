@@ -118,7 +118,7 @@ If you are reporting a problem, send this file.
 
 ### Shapes
 
-Twelve generated shapes plus four external sources (ILDA, vectoriser,
+Thirteen generated shapes plus four external sources (ILDA, vectoriser,
 text, and a hand-drawn custom polygon — covered under *Sources* below).
 
 Shapes with settings of their own (wave, scope, 3d, and the four sources)
@@ -130,7 +130,7 @@ the webcam), pick its shape button first. Dropping a `.ild` file or an image
 anywhere on the page still works from any shape.
 The maths shapes — lissajous,
 rose, hypotrochoid, wave, harmonograph, polygon, scope, superformula,
-maurer, knot, 3d and fluid — share the
+maurer, knot, 3d, fluid and fractal — share the
 ratio A / ratio B / morph controls, which each shape interprets in its
 own way.
 
@@ -220,6 +220,76 @@ there is 27 ms in a frame, so it is comfortable, but if you are running a
 high point count on a slow machine this is the shape that will show it
 first.
 
+**Fractal** (Parameters panel): four fractals, picked by button — **koch**,
+**tree**, **mandelbrot** and **julia** — each drawn as one continuous line,
+so the beam never jumps. Ratio A is the depth in all three; ratio B and morph mean
+something different for each, and the Parameters panel says what.
+
+- **Koch**: the snowflake. Ratio B is the starting polygon (3 is the classic
+  snowflake, 4 a square one, up to 8). Morph is the angle of the bumps and
+  runs both ways from the middle: at 0.5 the edges are flat (a plain
+  polygon), above it the bumps point out (the classic snowflake is at about
+  0.88), below it they bite in.
+- **Tree**: a branching tree, each branch splitting in two. Ratio B is how
+  much shorter each generation of branches is, and morph is the angle
+  between the two halves of every fork, from 10° up to 180° (a T). Put the
+  oscillator or an audio band on morph and the tree opens and closes.
+- **Mandelbrot**: the outline of the Mandelbrot set, traced as a line of
+  constant escape time (an *equipotential*): a closed curve around the set
+  that hugs it closer the deeper you go. At ratio A 1 it is a smooth
+  outline; at 12 it shows the bulbs, the antennae and the spike. The
+  outline is traced the first time the type is picked, and the deeper
+  detail fills in over about a second.
+- **Julia**: the outline of a Julia set, the Mandelbrot set's relatives:
+  each point c gives a different one. Morph moves c along a path, picked
+  with ratio B: **1** runs just inside the edge of the Mandelbrot set's
+  main body (every shape on the way is one connected loop, from nearly a
+  circle to tightly curled), **2** is the classic circle of radius 0.7885,
+  which goes outside the set and back, and **3** circles the left bulb
+  (the "basilica" family). Put the oscillator on **morph** with a saw wave
+  and the shape morphs continuously round the path. Where c is outside the
+  set, the true Julia set is dust, not a loop, so the depth eases off on
+  its own there and comes back as the shape re-forms. It is recomputed
+  every frame that c moves, at about 2–4 ms; when c is still, it costs
+  nearly nothing.
+
+**Depth is continuous.** The ratio A fader steps in whole levels, but put
+the oscillator or an audio band on **ratio A** and the depth moves
+smoothly: Koch spikes rise out of flat edges, tree twigs grow from their
+tips, and the Mandelbrot line flows between levels. That is the way to
+play it.
+
+**Zoom** (Parameters panel, and an oscillator and audio target) dives
+into the figure and adds detail as it goes, so you keep falling into new
+structure instead of magnifying a line. Koch dives into its top corner,
+the tree into its left-hand spiral, the Mandelbrot into a spot chosen
+with ratio B (the whole set, the antenna above the top bulb, the spike,
+the edge of the left bulb, or the antenna tip), and the Julia set into its
+right-hand tip.
+
+**Dive** (Parameters panel, ↺ returns it to 0.50) zooms continuously, and
+for **koch** and **tree** it never ends. Above 0.50 it dives in, faster
+the further up; below 0.50 it zooms back out to the whole figure and stops
+there. Koch and the tree are exactly self-similar: one step further in
+(3× for the classic snowflake) with one more level of detail is the same
+picture you started from, so the dive loops back without a visible seam
+and can run for as long as you like. The tree turns a little with every
+step, so its dive is a slow spiral. The Mandelbrot and Julia sets are not
+self-similar in that exact way, so their dive stops at full zoom. Dive
+adds to the zoom fader, so zoom still sets where a dive-out comes to rest,
+and recalling a pattern starts a dive from the top. Whatever is pushed out of
+the field is blanked, and the beam crosses that part quickly in the dark,
+so the points go on what you can see.
+
+Detail costs points. At the default 800 points a Koch curve past depth 5
+or a tree past 8 levels has more corners than samples, and comes out soft
+— the same trade as the dense Maurer lattices. Raise the point count if
+you want it crisp, or use zoom: a zoomed view spends the points on the
+part on screen.
+
+Selecting `fractal` stops spin, as text and ILDA do: the tree and the
+Mandelbrot have a right way up.
+
 ### Effects
 
 Three effects in the Effects panel (column 2). All are off at their
@@ -274,7 +344,8 @@ under *Position & geometry*).
 **Oscillator (LFO)** (top of column 3): a low-frequency oscillator that
 sweeps one parameter over time, for hands-free movement. Pick a
 **target** (morph, size, hue, ratio A/B, spin, position, dup spread,
-dotify, ripple, tilt y, comet or falloff) and a **wave** (sine, triangle, square, saw, or random
+dotify, ripple, tilt y, comet, falloff, fractal zoom, decay amount or
+decay spread) and a **wave** (sine, triangle, square, saw, or random
 sample-and-hold), then set **rate**, **depth** and **dropoff**. The LFO
 moves the target *around its current fader value* rather than
 overwriting it, so the fader still sets the centre and the oscillator
@@ -306,7 +377,8 @@ bass, mid, high — has a **destination dropdown** in the Audio panel
 selecting which parameter it drives. Defaults are bass→size, mid→morph,
 high→brightness, but you can point any band at size, morph, brightness,
 hue, spin, dup spread, dotify, X/Y position, ratio A, ripple, comet,
-perspective or falloff, or *off*. Note the modulation only pushes a value
+perspective, falloff, fractal zoom, decay amount or decay spread, or
+*off*. Note the modulation only pushes a value
 *up* from where its fader sits, so a destination whose fader is already at
 maximum has nowhere to go — falloff in particular defaults to 1.0, so pull
 it down before routing a band at it.
@@ -466,6 +538,48 @@ surface.
 > is not covered by it. It is a projection-mapping tool. Keep using proper
 > mounting, aiming and power discipline for anything safety-critical.
 
+### Performance
+
+**Performance** (panel under Mask, open by default; turn it off in
+Settings → Engine → *performance panel*) shows whether the render loop is
+keeping up with the laser. It updates once a second.
+
+- **FPS**: frames actually sent per second, against the target
+  (pps ÷ points). It turns amber when it falls more than 5% short.
+- **PPS**: points actually sent per second, against the scan rate set in
+  Settings. A shortfall here means the laser is drawing fewer points than
+  you asked for.
+- **POINTS**: points per frame, and how many of them are lit. It says
+  *pattern override* when the loaded pattern sets its own.
+- **Loop load**: the loop's own work against the frame budget
+  (points ÷ pps). Under 100%, every frame is ready before the laser
+  needs it. Over 100%, frames go out late and the frame rate falls. The
+  bar turns amber at 60% and red at 90%.
+
+The table below the bar breaks the time down:
+
+- **render**: the shape and its effects alone, average and peak.
+- **loop work**: everything before the frame reaches the output: render,
+  mask, preview, the browser feed and geometry.
+- **worst frame since reset**: the slowest frame since you last pressed
+  **RESET COUNTS**, so a single stutter between two glances still shows.
+- **device wait**: time spent inside the output. On the Helios this is
+  the DAC pacing the loop, so a large number here is spare time, not
+  load.
+- **late frames**: frames whose work went over budget, in the last second
+  and since reset. Each one is a moment the laser had nothing new to draw.
+- **output drops**: frames the output refused.
+- **process CPU**: the whole app's CPU use, as a share of one core.
+- On the LaserCube: frames sent and dropped, and its buffer.
+
+On Linux it also warns when the CPU clock is capped below its maximum,
+because every timing then reads high.
+
+To test a heavy pattern before a show, press RESET COUNTS, run the
+pattern with its modulation for a minute, then read *worst frame* and
+*late frames*. If both stay under budget and at zero, the pattern holds
+its scan rate.
+
 ### Sources: ILDA, vectoriser, text, custom shape
 
 These three feed the render pipeline instead of a generated shape — and
@@ -535,6 +649,48 @@ Points dragged on top of each other (or very close) draw a small circle
 there instead of a line. A polygon with no length would put the whole
 frame on one spot, which is a parked beam.
 
+**Decay** (Parameters panel, under the custom shape): makes the outline
+drip, dissolve, shatter or fray, starting from places you choose. Each
+starting place is a **seed**. To place one, open EDIT POINTS…, pick
+**SEED** and click on the outline; click a seed again to remove it. Seeds
+take effect on the output immediately, whether LIVE EDIT is on or not.
+They sit on the outline itself rather than at a fixed spot on screen, so
+if you move a point the seed moves with its edge. **+ SEED** plants one
+at a random place, and up to eight can be in play; past that the oldest
+is dropped.
+
+The four modes:
+
+- **drip** — the outline runs downward in narrow drips, as wet paint does.
+  Down is always down on screen, even while the figure spins.
+- **dissolve** — the outline is eaten away grain by grain, spreading
+  outward from the seed.
+- **shatter** — the outline cracks near the seed, and the pieces fly
+  apart, turn and fall.
+- **fray** — the outline boils and frays near the seed.
+
+**STATIC / GROW / LOOP** set how a seed develops over time. GROW (the
+default) develops it over a few seconds and leaves it there; **grow
+speed** sets how fast. LOOP develops it, holds, heals it and starts
+again, which suits a piece left running on its own. STATIC has no
+development at all: every seed is fully formed at once, and the
+**amount** fader is the whole control. That is the one for performance:
+put the oscillator or an audio band on **decay amount** and the outline
+breaks up and pulls itself back together in time with the music.
+
+**spread** is how far along the outline each seed reaches. **HEAL** puts
+every seed back to the start, so the outline is whole and the decay plays
+again (loading a pattern does the same). **CLEAR** removes the seeds.
+**AUDIO HITS** plants a seed at a random place on every bass hit, so with
+GROW on, each beat starts a new drip.
+
+Seeds are saved with the pattern, along with the outline they belong to.
+HEAL and "plant a seed" can be mapped to MIDI pads (see *Live actions*).
+Every decay displacement has a fixed upper limit, and the outline is
+re-spaced after it changes shape, so decay cannot bunch samples into a
+parked beam. Anything pushed off the field is blanked, like any other
+shape.
+
 ### Pattern bank
 
 **Saving & loading** (left column, beside the visualiser): dial in a
@@ -581,6 +737,11 @@ crossfades — while faders stay live, so you can pose a frame and adjust
 it. STOP SPIN zeroes the spin rate and resets the figure upright. Both,
 plus **BLANK**, are mappable to MIDI buttons (they fire on the press and
 ignore the release, so a momentary pad toggles cleanly).
+
+**Decay pads**: *decay: plant seed* and *decay: heal* in the MIDI mapping
+table are buttons in the same way. One plants a decay seed at a random
+place on the custom shape, the other heals the outline. With GROW on,
+hitting the plant pad starts a new drip on every hit.
 
 ### Output safety: ARM and the brightness ceiling
 
@@ -666,8 +827,10 @@ are unstable over WiFi and the app warns if it finds itself on it.
 ### Settings
 
 **Settings** (button in the header): a modal with runtime engine settings
-— points per frame, scan rate (pps), crossfade time, and the
-projector-orientation flips, all adjustable live without restarting —
+— points per frame, scan rate (pps), crossfade time, the
+projector-orientation flips and whether the
+[Performance](#performance) panel is shown, all adjustable live without
+restarting —
 plus projection geometry and the custom **MIDI mapping** table. Every
 parameter is listed with its current binding; hit LEARN and move a
 control to bind it. Custom bindings are highlighted, steal the CC from
@@ -743,10 +906,15 @@ live in `docs/` and `scripts/`.
 - `geometry.py` — projection geometry correction (corner-pin + pincushion)
   and the alignment test pattern
 - `mask.py` — polygon blanking mask applied to laser and monitor alike
+- `perfstats.py` — render-loop timing for the Performance panel
 - `masks.py` + `masks.json` — saved mask library (created on first save;
   venue-specific, so it's gitignored)
 - `about.md` — free-text About page shown in the ABOUT modal (edit freely)
 - `shapes.py` — shape oscillator engine
+- `fluid.py` — the vortex simulation behind the `fluid` shape
+- `fractal.py` — the `fractal` shape: Koch, tree, and the Mandelbrot
+  equipotential tracer
+- `deform.py` — decay (drip, dissolve, shatter, fray) for the custom shape
 - `helios.py` — ctypes wrapper for the Helios SDK
 - `libHeliosDacAPI.so` — Helios SDK shared library, built for x86-64
   Linux (Ubuntu 24.04, libusb-1.0). Must sit beside `helios.py`, which

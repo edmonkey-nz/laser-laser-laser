@@ -8,13 +8,15 @@ blanking, which keeps the Helios pipeline simple and the beam bright.
 
 import numpy as np
 
+import deform
+import fractal
 from fluid import FluidField
 
 TWO_PI = 2.0 * np.pi
 
 SHAPE_NAMES = ["lissajous", "rose", "hypotrochoid", "wave", "harmonograph",
                "polygon", "scope", "ilda", "vector", "text", "custom",
-               "superformula", "maurer", "knot", "3d", "fluid"]
+               "superformula", "maurer", "knot", "3d", "fluid", "fractal"]
 # NOTE: append only. The index is p["shape"], is persisted in patterns.json
 # and is bound to MIDI notes from NOTE_SHAPE_BASE — inserting mid-list
 # silently rewrites the shape of every saved pattern.
@@ -696,7 +698,8 @@ SCOPE_MODES = ["waveform", "vu meter", "spectrum", "radial", "xy"]
 # are mirrored by hand in static/index.html (they are not sent over the wire).
 LFO_TARGETS = ["morph", "size", "hue", "ratio_a", "ratio_b", "spin",
                "pos_x", "pos_y", "dup_spread", "dotify",
-               "warp_amt", "tilt_y", "chase_amt", "dup_scale"]
+               "warp_amt", "tilt_y", "chase_amt", "dup_scale",
+               "frac_zoom", "def_amt", "def_spread"]
 LFO_WAVES = ["sine", "triangle", "square", "saw", "random"]
 
 # audio band routing: each band (bass/mid/high) can drive one destination.
@@ -704,7 +707,8 @@ LFO_WAVES = ["sine", "triangle", "square", "saw", "random"]
 # Append only, same reasons as LFO_TARGETS.
 AUDIO_DESTS = ["off", "size", "morph", "brightness", "hue", "spin",
                "dup_spread", "dotify", "pos_x", "pos_y", "ratio_a",
-               "warp_amt", "chase_amt", "persp", "dup_scale"]
+               "warp_amt", "chase_amt", "persp", "dup_scale",
+               "frac_zoom", "def_amt", "def_spread"]
 
 # waveform sub-shapes for the "wave" shape (item 6)
 WAVE_TYPES = ["sine", "triangle", "saw", "square", "pulse"]
@@ -720,7 +724,19 @@ PARAM_BOUNDS = {
     "warp_amt": (0.0, 1.0), "warp_freq": (1.0, 12.0),
     "tilt_x": (0.0, 1.0), "tilt_y": (0.0, 1.0), "persp": (0.0, 1.0),
     "chase_amt": (0.0, 1.0), "dup_scale": (0.0, 1.0),
+    "frac_zoom": (0.0, 1.0), "def_amt": (0.0, 1.0), "def_spread": (0.0, 1.0),
 }
+
+# Decay audio hits: the bass level that counts as a hit, the level it must
+# fall back under before the next one can count, and the shortest time
+# between hits (seconds).
+DEF_HIT_ON = 0.55
+DEF_HIT_OFF = 0.35
+DEF_HIT_GAP = 0.18
+
+# Endless dive: natural-log zoom per second at full dive (e^1.4 is about
+# 4x a second, roughly one Koch step every 0.8 s).
+FRAC_DIVE_RATE = 1.4
 
 # Ripple warp: maximum displacement along the curve normal, in normalised
 # units. Capped well below the point where a fold would push neighbouring
@@ -950,6 +966,19 @@ class ShapeEngine:
             "mono": 0.0,        # >0.5 = single-colour output from hue fader
             "flip_x": 0.0,      # >0.5 = mirror horizontally
             "flip_y": 0.0,      # >0.5 = mirror vertically
+            # fractal shape (fractal.py)
+            "frac_type": 0.0,   # index into fractal.FRACTAL_TYPES
+            "frac_zoom": 0.0,   # dive into the figure (0 = whole figure)
+            "frac_dive": 0.5,   # continuous dive speed, bipolar: 0.5 stopped
+            # decay effect on the custom shape (deform.py). Inert until a
+            # seed is placed, so these defaults are set for what a first
+            # seed should do, not to be off.
+            "def_mode": 0.0,    # index into deform.DEFORM_MODES
+            "def_amt": 0.7,     # master amount (0 = off)
+            "def_spread": 0.35,  # how far along the outline a seed reaches
+            "def_speed": 0.5,   # how fast a seed develops (GROW/LOOP)
+            "def_life": 1.0,    # index into deform.DEFORM_LIFE
+            "def_audio": 0.0,   # >0.5 = bass hits plant seeds
         }
 
     def __init__(self, n_points=800):
@@ -997,13 +1026,33 @@ class ShapeEngine:
         # Accumulated rather than derived from phase so that changing the
         # speed changes the rate, not the position.
         self.land_scroll = 0.0
+        # Equipotential table for the Mandelbrot fractal, built on first
+        # use for the same reason the fluid is: a session that never picks
+        # it should not pay for it.
+        self.mandel = None
+        self.julia = None
+        # Endless-dive position: natural-log zoom added on top of the zoom
+        # fader. Wrapped by one self-similarity step at a time, so it stays
+        # small however long a dive runs. Motion state, like spin's angle.
+        self.frac_dive = 0.0
+        # Decay seeds on the custom shape: [u, born] pairs, u the fraction of
+        # the way round the outline and born a reading of deform_clock. The
+        # web thread replaces the list whole and never mutates it; the
+        # render thread only advances the clock. Storing ages instead meant
+        # rewriting the list every frame, and a seed the web thread added in
+        # between would have been lost.
+        self.deform_seeds = []
+        self.deform_clock = 0.0
+        self._def_bass_hi = False    # audio-hit detector state
+        self._def_hit_t = 0.0
 
     DISCRETE = {"shape", "mono", "flip_x", "flip_y",
                 "dup_mirror_x", "dup_mirror_y", "ilda_mode",
                 "scope_mode", "prim3d", "audio_off",
                 "lfo_target", "lfo_wave", "lfo_uni",
                 "wave_type", "aud_bass_dest", "aud_mid_dest", "aud_high_dest",
-                "size_link", "fx_on", "dup_on", "lfo_on"}
+                "size_link", "fx_on", "dup_on", "lfo_on",
+                "frac_type", "def_mode", "def_life", "def_audio"}
 
     @staticmethod
     def random_params():
@@ -1026,6 +1075,8 @@ class ShapeEngine:
             "hue_cycle": round(_r.choice([0, 0, 0.1, 0.25, 0.5]), 3),
             "wave_type": float(_r.randint(0, len(WAVE_TYPES) - 1)),
             "prim3d": float(_r.randint(0, len(PRIM3D_NAMES) - 1)),
+            "frac_type": float(_r.randint(0, len(fractal.FRACTAL_TYPES) - 1)),
+            "frac_zoom": round(_r.choice([0, 0, 0, _r.uniform(0.1, 0.5)]), 3),
             # position roughly centred
             "pos_x": round(_r.uniform(0.4, 0.6), 3),
             "pos_y": round(_r.uniform(0.4, 0.6), 3),
@@ -1098,8 +1149,11 @@ class ShapeEngine:
         self.sweep_x_phase = 0.0
         self.sweep_y_phase = 0.0
         self.land_scroll = 0.0
+        self.frac_dive = 0.0
         if self.fluid is not None:
             self.fluid.reset()
+        # Decay seeds start over, so a recalled pattern decays from intact.
+        self.deform_heal()
 
     def reset_params(self):
         """Master reset: every parameter back to its factory default.
@@ -1127,7 +1181,8 @@ class ShapeEngine:
         if key == "shape":
             name = SHAPE_NAMES[int(value) % len(SHAPE_NAMES)]
             prev = SHAPE_NAMES[int(self.p.get("shape", 0)) % len(SHAPE_NAMES)]
-            if name in ("text", "ilda", "vector") and name != prev:
+            # The fractal joins them: a tree and the Mandelbrot have an up.
+            if name in ("text", "ilda", "vector", "fractal") and name != prev:
                 self.p["spin"] = 0.5
         self.p[key] = value
         if self._trans:
@@ -1247,6 +1302,83 @@ class ShapeEngine:
             clean.append([float(np.clip(x, -1.0, 1.0)),
                           float(np.clip(y, -1.0, 1.0))])
         self.custom_points = clean
+
+    # ---- decay seeds (deform.py) ----
+    def set_deform_seeds(self, us):
+        """Install a seed list (u values, 0..1). A seed already present at
+        the same u keeps its age, so adding one seed from the editor (which
+        sends the whole list) does not restart the others."""
+        old = self.deform_seeds
+        now = self.deform_clock
+        new = []
+        for u in list(us)[:deform.MAX_SEEDS]:
+            u = float(u) % 1.0
+            born = next((b for ou, b in old if abs(ou - u) < 1e-6), now)
+            new.append([u, born])
+        self.deform_seeds = new
+
+    def add_deform_seed(self, u=None):
+        """Plant a seed at u, or somewhere random. The oldest is dropped
+        past MAX_SEEDS, so a stream of audio hits keeps rotating."""
+        if u is None:
+            u = float(np.random.random())
+        seeds = self.deform_seeds + [[float(u) % 1.0, self.deform_clock]]
+        self.deform_seeds = seeds[-deform.MAX_SEEDS:]
+
+    def deform_heal(self):
+        """Every seed back to age zero: the decay replays from intact."""
+        now = self.deform_clock
+        self.deform_seeds = [[u, now] for u, _b in self.deform_seeds]
+
+    def clear_deform(self):
+        self.deform_seeds = []
+
+    def _deform_tick(self, dt, bass):
+        """Advance the seed clock, and plant a seed on a bass hit if that
+        is on."""
+        p = self.p
+        if p.get("def_audio", 0.0) > 0.5 and bass is not None:
+            # Rising edge with hysteresis and a short refractory time, so a
+            # sustained bass note plants one seed, not one per frame.
+            self._def_hit_t += dt
+            if not self._def_bass_hi and bass > DEF_HIT_ON \
+                    and self._def_hit_t > DEF_HIT_GAP:
+                self._def_bass_hi = True
+                self._def_hit_t = 0.0
+                self.add_deform_seed()
+            elif bass < DEF_HIT_OFF:
+                self._def_bass_hi = False
+        self.deform_clock += dt
+
+    def _frac_zoom(self, kind, p, dt):
+        """Zoom factor for the fractal: the zoom fader times the dive.
+
+        Diving in on a self-similar type (Koch, tree) wraps back by exactly
+        one similarity step whenever it passes the end of the loop, which
+        fractal.py arranges to be invisible, so it never ends. Diving out
+        runs back to the whole figure and stops there. Types with no loop
+        stop at ZOOM_MAX.
+        """
+        rate = (self.p.get("frac_dive", 0.5) - 0.5) * 2.0 * FRAC_DIVE_RATE
+        self.frac_dive += rate * dt
+        lz = np.log(fractal.zoom_factor(p.get("frac_zoom", 0.0))) \
+            + self.frac_dive
+        if lz < 0.0:
+            self.frac_dive -= lz
+            lz = 0.0
+        loop = fractal.dive_loop(kind, p)
+        if loop:
+            lnz0, period = loop
+            if lz >= lnz0 + period:
+                k = np.floor((lz - lnz0) / period)
+                self.frac_dive -= k * period
+                lz -= k * period
+        else:
+            top = np.log(fractal.ZOOM_MAX)
+            if lz > top:
+                self.frac_dive -= lz - top
+                lz = top
+        return float(np.exp(lz))
 
     def set_ilda(self, frames, name):
         """Install a parsed ILDA file as the playback source."""
@@ -1399,6 +1531,26 @@ class ShapeEngine:
             # budget, and arc-length spacing is a laser concern, not a
             # fluid one.
             x, y = _resample_closed(fx, fy, n)
+        elif name == "fractal":
+            # Like landscape, returns a per-sample fade: zoom pushes parts of
+            # the figure out of its window and those are blanked.
+            kind = fractal.FRACTAL_TYPES[
+                int(round(p_mod.get("frac_type", 0))) % len(fractal.FRACTAL_TYPES)]
+            zf = self._frac_zoom(kind, p_mod, dt)
+            if kind == "koch":
+                x, y, fade = fractal.koch(n, p_mod, zf)
+            elif kind == "tree":
+                x, y, fade = fractal.tree(n, p_mod, zf)
+            elif kind == "julia":
+                if self.julia is None:
+                    self.julia = fractal.JuliaCurve()
+                x, y, fade = fractal.julia(n, p_mod, zf, self.julia)
+            else:
+                if self.mandel is None:
+                    self.mandel = fractal.MandelbrotTable()
+                x, y, fade = fractal.mandelbrot(n, p_mod, zf, self.mandel)
+            if fade.min() >= 1.0:
+                fade = None          # nothing blanked: skip the fade path
         elif name == "landscape":
             # Stateful for the same reason as fluid: the scroll is
             # accumulated, so it is advanced here and dt=0 freezes it.
@@ -1451,6 +1603,24 @@ class ShapeEngine:
         c, s = np.cos(angle), np.sin(angle)
         xr = (x * c - y * s) * size
         yr = (x * s + y * c) * size_y
+
+        # --- decay (custom shape only) -------------------------------------
+        # After rotate + scale, so a drip runs screen-down however the
+        # figure spins, and before 3D and the duplicator, so every copy
+        # carries it. The custom polygon is sampled at even arc length from
+        # its first point, which is exactly what a seed's u is measured in.
+        if name == "custom" and self.test_frame is None:
+            self._deform_tick(dt, bass if audio else None)
+            if self.deform_seeds:
+                life = p.get("def_life", 1.0)
+                spd = p.get("def_speed", 0.5)
+                now = self.deform_clock
+                seeds = [(u, deform.progress(now - b, life, spd))
+                         for u, b in self.deform_seeds]
+                xr, yr, dl = deform.apply(xr, yr, seeds, p_mod, self.phase,
+                                          0.5 * (size + size_y))
+                if dl is not None:
+                    src_lit = dl
 
         # --- 3D tilt + tumble ---------------------------------------------
         # Placed before the duplicator so each copy reads as its own solid

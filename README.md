@@ -1,6 +1,6 @@
 # Laser! Laser Laser!
 
-![version](https://img.shields.io/badge/version-1.13.0-blueviolet)
+![version](https://img.shields.io/badge/version-1.14.0-blueviolet)
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![platform](https://img.shields.io/badge/platform-Ubuntu%20%7C%20Windows%20%7C%20macOS-informational)
 ![ai-code](https://img.shields.io/badge/AI%20coded-YES-orange)
@@ -9,8 +9,12 @@ Realtime vector visuals synthesizer for the Helios Laser DAC and the
 LaserCube over the network. 
 - Lissajous figures, rose curves, hypotrochoids, waveforms, harmonographs,polygons/stars
 - Fluid dynamics shape - point vortices stirring a closed loop, in realtime
+- Fractals - Koch snowflake, branching tree, Mandelbrot and morphing Julia
+  outlines, with continuous depth, zoom you can drive from the LFO or audio,
+  and an endless dive into the Koch and tree
 - Text input
 - Draw polygons directly and save as patterns
+- Decay drawn polygons - drip, dissolve, shatter or fray from points you click
 - Advanced 'duplicator' functionailty 
 - Live audio scope (with various forms)
 - Random pattern generator
@@ -18,6 +22,7 @@ LaserCube over the network.
 - Vectorise raster images + live webcam video > laser paths
 - Custom PPS settings per pattern
 - Masking - draw polygons onscreen to mask out/in
+- Performance panel - live FPS, PPS, points, loop load and late frames
 - Keystone ability
 - Monitor output if you don't have a laser
 - Two output backends — Helios DAC (USB) and LaserCube (network) —
@@ -103,7 +108,7 @@ Python over the network, so it needs neither.
 
 ## Version
 
-Current release: **1.13.0** (see `CHANGELOG.md`). Run `python laserx3.py
+Current release: **1.14.0** (see `CHANGELOG.md`). Run `python laserx3.py
 --version` to check the installed version.
 
 ## License

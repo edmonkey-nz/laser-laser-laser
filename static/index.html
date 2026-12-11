@@ -211,6 +211,28 @@
 
   /* ---- text panel (under visualiser) ---- */
   #mask-panel { max-width: min(100%, 479px); margin: 1rem auto 0; }
+  #perf-panel { max-width: min(100%, 479px); margin: 1rem auto 0; }
+  #perf-panel[hidden] { display: none; }
+  .perf-tiles { display: grid; grid-template-columns: repeat(3, 1fr);
+    gap: .4rem; margin-bottom: .6rem; }
+  .perf-tile { background: var(--track); border-radius: 4px; padding: .4rem .5rem; }
+  .perf-tile .k { font-size: .58rem; letter-spacing: .14em; color: var(--ink-dim); }
+  .perf-tile .v { font-size: 1.05rem; color: var(--ink);
+    font-variant-numeric: tabular-nums; }
+  .perf-tile .t { font-size: .65rem; color: var(--ink-dim);
+    font-variant-numeric: tabular-nums; }
+  .perf-load { height: 6px; background: var(--track); border-radius: 3px;
+    overflow: hidden; margin: .2rem 0 .1rem; }
+  .perf-load i { display: block; height: 100%; width: 0; background: #6ee7a8;
+    transition: width .3s; }
+  .perf-load.warn i { background: #ffc46b; }
+  .perf-load.bad i { background: var(--danger); }
+  #perf-table { width: 100%; border-collapse: collapse; font-size: .72rem;
+    font-variant-numeric: tabular-nums; }
+  #perf-table td { padding: .18rem .3rem; border-top: 1px solid var(--panel-edge); }
+  #perf-table td:first-child { color: var(--ink-dim); width: 45%; }
+  #perf-table td.warn { color: #ffc46b; }
+  #perf-table td.bad { color: var(--danger); font-weight: 600; }
   .text-row { display: flex; gap: .4rem; }
   .text-row textarea {
     flex: 1; min-width: 0; font: inherit; font-size: .85rem;
@@ -284,6 +306,8 @@
     color: var(--ink); border: 1px solid transparent; border-radius: 4px; padding: .25rem .3rem; }
   .aud-routes select:focus-visible { outline: 2px solid var(--accent); }
   .mode-grid { display: flex; flex-wrap: wrap; gap: .3rem; }
+  .sub-h { font-size: .66rem; letter-spacing: .12em; text-transform: uppercase;
+           color: var(--ink-dim); margin: .8rem 0 .35rem; font-weight: 600; }
   .mode-grid button { flex: 1 1 30%; font: inherit; font-size: .66rem;
     letter-spacing: .03em; cursor: pointer; background: var(--track);
     color: var(--ink); border: none; border-radius: 4px; padding: .35rem .2rem; }
@@ -578,6 +602,34 @@ Settings → Laser output">MAX <b id="cap-val">5%</b></span>
         dark.</div>
       </div>
     </div>
+
+    <div class="panel collapsible" id="perf-panel" hidden>
+      <h2><button class="panel-toggle" aria-expanded="true"
+                  aria-controls="perf-body">Performance</button></h2>
+      <div class="panel-body" id="perf-body">
+      <div class="perf-tiles">
+        <div class="perf-tile"><div class="k">FPS</div>
+          <div class="v" id="pf-fps">—</div><div class="t" id="pf-fps-t"></div></div>
+        <div class="perf-tile"><div class="k">PPS</div>
+          <div class="v" id="pf-pps">—</div><div class="t" id="pf-pps-t"></div></div>
+        <div class="perf-tile"><div class="k">POINTS</div>
+          <div class="v" id="pf-pts">—</div><div class="t" id="pf-pts-t"></div></div>
+      </div>
+      <div class="set-row" style="margin:0"><label>loop load</label>
+        <span id="pf-load-v">—</span></div>
+      <div class="perf-load" id="pf-load"><i></i></div>
+      <table id="perf-table"></table>
+      <div class="toggles" style="margin-top:.5rem">
+        <button id="perf-reset" title="clear worst frame, late and dropped counts">RESET COUNTS</button>
+      </div>
+      <div class="map-hint" style="margin-top:.4rem">Load is the loop's own
+        work against the frame budget (points ÷ pps). Under 100% every frame
+        is ready before the laser needs it; over it, frames go out late and
+        the real frame rate falls. Device wait is time spent in the output:
+        on the Helios that is the DAC pacing the loop, so it is spare time.
+        Turn this panel off in Settings.</div>
+      </div>
+    </div>
   </div>
 
   <div id="controls">
@@ -697,11 +749,27 @@ speed.">UNIPOLAR</button>
             — the solid is drawn in 3D and projected, so it has real
             parallax.</div>
         </div>
+        <div class="param-sec" data-shape="fractal" hidden>
+          <div class="mode-grid" id="frac-types"></div>
+          <div id="fracp" style="margin-top:.5rem"></div>
+          <div class="map-hint" style="margin:.4rem 0 0" id="frac-hint"></div>
+        </div>
         <div class="param-sec" data-shape="custom" hidden>
           <div class="ilda-row">
             <button id="custom-edit" style="flex:1">EDIT POINTS…</button>
           </div>
           <div class="ilda-status" id="custom-hint">0 points saved</div>
+          <h3 class="sub-h">Decay</h3>
+          <div class="mode-grid" id="def-modes"></div>
+          <div class="toggles" id="def-life"></div>
+          <div id="defp" style="margin-top:.4rem"></div>
+          <div class="toggles">
+            <button id="def-seed" title="Plant a decay seed at a random place on the outline. Place them by hand in EDIT POINTS… with SEED.">+ SEED</button>
+            <button id="def-heal" title="Every seed back to the start: the outline is whole again and the decay replays">HEAL</button>
+            <button id="def-clear" title="Remove every seed">CLEAR</button>
+            <button id="t-def_audio" title="Each bass hit plants a seed at a random place (the oldest goes past 8)">AUDIO HITS</button>
+          </div>
+          <div class="ilda-status" id="def-status">no seeds</div>
         </div>
         <div class="param-sec" data-shape="ilda" hidden>
           <div class="ilda-row">
@@ -854,6 +922,8 @@ speed.">UNIPOLAR</button>
       <input id="set-pps" type="number" min="5000" max="65535" step="1000"></div>
     <div class="set-row"><label for="set-xft">xfade time (s)</label>
       <input id="set-xft" type="number" min="0.1" max="10" step="0.1"></div>
+    <div class="set-row"><label for="set-perf">performance panel</label>
+      <input id="set-perf" type="checkbox"></div>
     <div class="set-row"><label>projector orientation</label>
       <div class="toggles">
         <button id="set-hwx">HW FLIP X</button>
@@ -891,7 +961,11 @@ speed.">UNIPOLAR</button>
       LIVE EDIT sends every change to the output as you make it (the scope,
       the monitor and, if armed, the laser) and draws the real beam under your
       points, so size, spin and position show as they will play. CLOSE puts
-      back what was playing before; USE SHAPE keeps it.</div>
+      back what was playing before; USE SHAPE keeps it.<br>
+      SEED: click the outline to start the decay there (Parameters › Decay
+      sets how); click a seed to remove it. Seeds act on the output at once,
+      whatever LIVE EDIT is set to, and ride along the outline as you move
+      points.</div>
     <div class="geom-wrap">
       <canvas id="custom-canvas" width="400" height="400"></canvas>
     </div>
@@ -899,6 +973,7 @@ speed.">UNIPOLAR</button>
       <button data-m="add" class="active">ADD</button>
       <button data-m="select">SELECT</button>
       <button data-m="delete">DELETE</button>
+      <button data-m="seed" title="Click the outline to start the decay there; click a seed to remove it">SEED</button>
     </div>
     <div class="toggles">
       <button id="custom-undo">UNDO LAST</button>
@@ -966,6 +1041,15 @@ const FADERS = {
     ["lfo_rate",    "rate",    0, 1, 0.001],
     ["lfo_depth",   "depth",   0, 1, 0.001],
     ["lfo_dropoff", "dropoff", 0, 1, 0.001],
+  ],
+  fracp: [
+    ["frac_zoom", "zoom", 0, 1, 0.001],
+    ["frac_dive", "dive", 0, 1, 0.001, 0.5],
+  ],
+  defp: [
+    ["def_amt",    "amount",     0, 1, 0.001],
+    ["def_spread", "spread",     0, 1, 0.001],
+    ["def_speed",  "grow speed", 0, 1, 0.001],
   ],
   vec: [
     ["vec_bright",   "brightness", 0, 1, 0.001, 0.5],
@@ -1071,7 +1155,7 @@ function buildShapes(names) {
 }
 
 const TOGGLES = ["mono", "flip_x", "flip_y", "dup_mirror_x", "dup_mirror_y",
-                 "audio_off", "size_link", "lfo_uni"];
+                 "audio_off", "size_link", "lfo_uni", "def_audio"];
 let sizeLinked = true;   // mirrors s.p.size_link for the fader-drag logic
 const toggleBtns = {};
 let lastP = {};
@@ -1451,7 +1535,8 @@ function renderBank(names, bindings, learn) {
    they must be kept in step with the Python list by hand. */
 const LFO_TARGETS = ["morph","size","hue","ratio A","ratio B","spin",
                      "pos X","pos Y","dup spread","dotify",
-                     "ripple","tilt y","comet","falloff"];
+                     "ripple","tilt y","comet","falloff",
+                     "fractal zoom","decay amount","decay spread"];
 const LFO_WAVES = ["sine","triangle","square","saw","random"];
 const lfoTargetSel = document.getElementById("lfo-target");
 const lfoWaveSel = document.getElementById("lfo-wave");
@@ -1559,6 +1644,45 @@ function customHitTest(px, py) {
   }
   return -1;
 }
+/* Decay seeds live at u, the fraction of the way round the closed outline
+   by arc length from point 1 — the same measure the engine samples the
+   polygon in, so a seed drawn here is where the decay starts on the beam. */
+const MAX_DEFORM_SEEDS = 8;
+function outlineCum(pts) {
+  const cum = [0];
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    cum.push(cum[i] + Math.hypot(b[0] - a[0], b[1] - a[1]));
+  }
+  return cum;
+}
+function outlineAt(pts, u) {
+  const cum = outlineCum(pts), L = cum[cum.length - 1];
+  if (L <= 0) return pts[0];
+  const s = ((u % 1) + 1) % 1 * L;
+  let i = 0;
+  while (i < pts.length - 1 && cum[i + 1] < s) i++;
+  const a = pts[i], b = pts[(i + 1) % pts.length];
+  const f = (s - cum[i]) / Math.max(1e-12, cum[i + 1] - cum[i]);
+  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+}
+/* Nearest outline position to a canvas point: [u, distance in px]. */
+function outlineNearest(pts, px, py) {
+  const cum = outlineCum(pts), L = cum[cum.length - 1];
+  let best = [0, Infinity];
+  for (let i = 0; i < pts.length; i++) {
+    const [ax, ay] = customToCanvas(pts[i]);
+    const [bx, by] = customToCanvas(pts[(i + 1) % pts.length]);
+    const dx = bx - ax, dy = by - ay;
+    const len2 = dx * dx + dy * dy;
+    const f = len2 > 0 ? Math.max(0, Math.min(1,
+      ((px - ax) * dx + (py - ay) * dy) / len2)) : 0;
+    const d = Math.hypot(px - (ax + dx * f), py - (ay + dy * f));
+    if (d < best[1] && L > 0)
+      best = [(cum[i] + f * (cum[i + 1] - cum[i])) / L, d];
+  }
+  return best;
+}
 function drawCustom() {
   cctx.clearRect(0, 0, CW, CW);
   cctx.strokeStyle = "#2a3344"; cctx.lineWidth = 1;
@@ -1611,6 +1735,15 @@ function drawCustom() {
       cctx.fillText(String(i + 1), x, y);
     });
   }
+  if (editPoints.length >= 2) {
+    cctx.strokeStyle = "#f59e0b"; cctx.lineWidth = 2;
+    for (const u of deformSeeds) {
+      const [x, y] = customToCanvas(outlineAt(editPoints, u));
+      cctx.beginPath(); cctx.arc(x, y, 9, 0, 7); cctx.stroke();
+      cctx.beginPath(); cctx.arc(x, y, 3, 0, 7);
+      cctx.fillStyle = "#f59e0b"; cctx.fill();
+    }
+  }
   document.getElementById("custom-count").textContent =
     editPoints.length + " point" + (editPoints.length === 1 ? "" : "s");
 }
@@ -1621,6 +1754,26 @@ function customEventPos(e) {
 }
 customCanvas.addEventListener("pointerdown", (e) => {
   const [px, py] = customEventPos(e);
+  if (customMode === "seed") {
+    if (editPoints.length < 2) return;
+    // a click on a seed removes it; a click near the outline plants one
+    const at = deformSeeds.findIndex(u => {
+      const [x, y] = customToCanvas(outlineAt(editPoints, u));
+      return Math.hypot(px - x, py - y) < 11;
+    });
+    let seeds = deformSeeds.slice();
+    if (at >= 0) seeds.splice(at, 1);
+    else {
+      const [u, d] = outlineNearest(editPoints, px, py);
+      if (d > 24) return;
+      seeds.push(u);
+      seeds = seeds.slice(-MAX_DEFORM_SEEDS);
+    }
+    deformSeeds = seeds;
+    send({ type: "deform_seeds_set", seeds });
+    drawCustom();
+    return;
+  }
   const hit = customHitTest(px, py);
   if (customMode === "delete") {
     if (hit >= 0) { editPoints.splice(hit, 1); customSelected = -1; customEdited(true); }
@@ -1992,7 +2145,8 @@ ovrPoints.addEventListener("change", sendOverride);
 /* mirrors shapes.AUDIO_DESTS — same hand-sync caveat as LFO_TARGETS. */
 const AUDIO_DESTS = ["off","size","morph","brightness","hue","spin",
                      "dup spread","dotify","pos X","pos Y","ratio A",
-                     "ripple","comet","perspective","falloff"];
+                     "ripple","comet","perspective","falloff",
+                     "fractal zoom","decay amount","decay spread"];
 const WAVE_TYPES2 = ["sine","triangle","saw","square","pulse"];
 const audSels = {
   aud_bass_dest: document.getElementById("aud-bass"),
@@ -2050,6 +2204,80 @@ const prim3dBtns = PRIM3D_NAMES.map((name, i) => {
   prim3dEl.appendChild(b);
   return b;
 });
+
+/* ---------------- fractal types ---------------- */
+/* Mirrors fractal.FRACTAL_TYPES, by hand like the lists above. Clicking one
+   also selects the "fractal" shape, as the 3D solids do. The hint says what
+   the shared ratio A / ratio B / morph faders mean for the chosen type —
+   they mean something different for each. */
+const FRACTAL_TYPES = ["koch", "tree", "mandelbrot", "julia"];
+const FRACTAL_HINTS = [
+  "ratio A = depth · ratio B = sides (3 snowflake, 4 square…) · morph = " +
+  "bump angle: 0.5 flat, higher spikes out (classic snowflake ≈ 0.88), " +
+  "lower bites in. Zoom dives into the top corner. Dive above 0.50 " +
+  "zooms in for ever; below, back out.",
+  "ratio A = branching levels · ratio B = branch length · morph = fork " +
+  "angle, 10° to 180°. Zoom dives into the left-hand spiral. Dive above " +
+  "0.50 spirals in for ever; below, back out.",
+  "ratio A = depth: 1 is a smooth outline, 12 the most detailed line " +
+  "traced. ratio B = zoom target (whole set, antenna, spike, bulb, " +
+  "antenna tip). Morph is unused. Dive stops at full zoom. The detail " +
+  "traces in over the first second after it is first picked.",
+  "ratio A = depth · ratio B = path c follows (1 cardioid, 2 the " +
+  "0.7885 circle, 3 the left bulb) · morph = where on the path. Put the " +
+  "oscillator (saw) on morph to morph it continuously; on the 0.7885 path " +
+  "the set breaks into dust and re-forms, and the depth eases off while " +
+  "it is broken. Zoom dives into its right-hand tip.",
+];
+const fracHint = document.getElementById("frac-hint");
+const fracTypeEl = document.getElementById("frac-types");
+const fracBtns = FRACTAL_TYPES.map((name, i) => {
+  const b = document.createElement("button");
+  b.textContent = name;
+  b.addEventListener("click", () => {
+    send({ type: "set", key: "frac_type", value: i });
+    fracHint.textContent = FRACTAL_HINTS[i];
+    const idx = shapeNames.indexOf("fractal");
+    if (idx >= 0) send({ type: "shape", index: idx });
+  });
+  fracTypeEl.appendChild(b);
+  return b;
+});
+
+/* ---------------- decay (custom shape) ---------------- */
+/* Mirrors deform.DEFORM_MODES / DEFORM_LIFE. */
+const DEFORM_MODES = ["drip", "dissolve", "shatter", "fray"];
+const DEFORM_LIFE = [
+  ["static", "Seeds are fully formed at once: the amount fader is the whole control. Put the oscillator or an audio band on decay amount."],
+  ["grow", "Each seed develops over a few seconds (grow speed) and stays."],
+  ["loop", "Each seed develops, holds, heals and starts again."],
+];
+const defModeEl = document.getElementById("def-modes");
+const defModeBtns = DEFORM_MODES.map((name, i) => {
+  const b = document.createElement("button");
+  b.textContent = name;
+  b.addEventListener("click", () =>
+    send({ type: "set", key: "def_mode", value: i }));
+  defModeEl.appendChild(b);
+  return b;
+});
+const defLifeEl = document.getElementById("def-life");
+const defLifeBtns = DEFORM_LIFE.map(([name, tip], i) => {
+  const b = document.createElement("button");
+  b.textContent = name.toUpperCase();
+  b.title = tip;
+  b.addEventListener("click", () =>
+    send({ type: "set", key: "def_life", value: i }));
+  defLifeEl.appendChild(b);
+  return b;
+});
+let deformSeeds = [];        // u values from server state
+document.getElementById("def-seed").addEventListener("click", () =>
+  send({ type: "deform_seed_add" }));
+document.getElementById("def-heal").addEventListener("click", () =>
+  send({ type: "deform_heal" }));
+document.getElementById("def-clear").addEventListener("click", () =>
+  send({ type: "deform_clear" }));
 
 /* ---------------- ilda mode + pause + stop spin ---------------- */
 const ildaModeBtns = Array.from(
@@ -2144,12 +2372,17 @@ MAPPABLE.push(["lfo_rate","lfo rate"], ["lfo_depth","lfo depth"],
               ["dup_mirror_x", "dup mirror X"], ["dup_mirror_y", "dup mirror Y"],
               ["ilda_mode", "ilda mode"], ["scope_mode", "scope mode"],
               ["prim3d", "3d solid"],
+              ["frac_type", "fractal type"],
+              ["def_mode", "decay mode"], ["def_life", "decay life"],
+              ["def_audio", "decay audio hits"],
               ["audio_off", "audio stop"],
               // action buttons (momentary, fire on knob/button press)
               ["act_pause", "\u25b6 pause (button)"],
               ["act_stop_spin", "\u25b6 stop spin (button)"],
               ["act_blank", "\u25b6 blank (button)"],
-              ["act_disarm", "\u25b6 DISARM laser (button)"]);
+              ["act_disarm", "\u25b6 DISARM laser (button)"],
+              ["act_def_seed", "\u25b6 decay: plant seed (button)"],
+              ["act_def_heal", "\u25b6 decay: heal (button)"]);
 
 const setEls = {
   points: document.getElementById("set-points"),
@@ -2165,6 +2398,74 @@ let hwState = {};
 for (const [key, b] of Object.entries(hwBtns))
   b.addEventListener("click", () =>
     send({ type: "setting", key, value: !hwState[key] }));
+
+/* ---------------- performance panel ---------------- */
+const perfChk = document.getElementById("set-perf");
+const perfPanel = document.getElementById("perf-panel");
+const perfTable = document.getElementById("perf-table");
+perfChk.addEventListener("change", () => {
+  perfPanel.hidden = !perfChk.checked;   // don't wait for the echo
+  send({ type: "setting", key: "perf_panel", value: perfChk.checked ? 1 : 0 });
+});
+document.getElementById("perf-reset").addEventListener("click", () =>
+  send({ type: "perf_reset" }));
+const pfSet = (id, txt) => { document.getElementById(id).textContent = txt; };
+const kfmt = (v) => v >= 10000 ? (v / 1000).toFixed(1) + "k" : String(v);
+function updatePerf(on, pf) {
+  if (document.activeElement !== perfChk) perfChk.checked = on;
+  perfPanel.hidden = !on;
+  if (!on || !pf || pf.fps === undefined) return;
+  // a frame rate more than 5% under target is the symptom worth seeing
+  const short = pf.fps < pf.fps_target * 0.95;
+  pfSet("pf-fps", pf.fps.toFixed(1));
+  pfSet("pf-fps-t", "target " + pf.fps_target.toFixed(1));
+  pfSet("pf-pps", kfmt(pf.pps_out));
+  pfSet("pf-pps-t", "set " + kfmt(pf.pps));
+  pfSet("pf-pts", String(pf.points));
+  pfSet("pf-pts-t", pf.override ? "pattern override" : "lit " +
+        Math.round(pf.lit * 100) + "%");
+  document.getElementById("pf-fps").style.color = short ? "#ffc46b" : "";
+  const load = pf.load * 100;
+  pfSet("pf-load-v", load.toFixed(0) + "% of " + pf.budget_ms.toFixed(1) +
+        " ms");
+  const bar = document.getElementById("pf-load");
+  bar.firstElementChild.style.width = Math.min(100, load) + "%";
+  bar.classList.toggle("warn", load >= 60 && load < 90);
+  bar.classList.toggle("bad", load >= 90);
+  const ms = (a, b) => a.toFixed(2) + " ms" + (b !== undefined ?
+    "  (peak " + b.toFixed(2) + ")" : "");
+  const rows = [
+    ["render (shape + effects)", ms(pf.render_ms, pf.render_pk),
+     pf.render_pk > pf.budget_ms ? "warn" : ""],
+    ["loop work", ms(pf.work_ms, pf.work_pk),
+     pf.work_pk > pf.budget_ms ? "warn" : ""],
+    ["worst frame since reset", ms(pf.worst_ms),
+     pf.worst_ms > pf.budget_ms ? "warn" : ""],
+    ["device wait" + (pf.paced ? " (DAC pacing)" : ""), ms(pf.wait_ms), ""],
+    ["late frames (last s / total)", pf.late + " / " + pf.late_total,
+     pf.late ? "bad" : (pf.late_total ? "warn" : "")],
+    ["output drops", String(pf.drops), pf.drops ? "warn" : ""],
+    ["lit points", Math.round(pf.lit * 100) + "%", ""],
+    ["process CPU", Math.round(pf.cpu * 100) + "% of one core",
+     pf.cpu > 0.9 ? "warn" : ""],
+    ["output", pf.device, ""],
+  ];
+  if (pf.net) {
+    const tot = pf.net.sent + pf.net.dropped;
+    rows.push(["LaserCube frames sent", String(pf.net.sent), ""],
+              ["LaserCube dropped", pf.net.dropped + (tot ?
+                " (" + (100 * pf.net.dropped / tot).toFixed(1) + "%)" : ""),
+               pf.net.dropped ? "warn" : ""],
+              ["LaserCube buffer free", String(pf.net.buffer_free), ""]);
+    if (pf.net.errors) rows.push(["LaserCube errors", String(pf.net.errors), "bad"]);
+  }
+  if (pf.cpu_cap)
+    rows.push(["CPU clock capped", pf.cpu_cap[0] + " of " + pf.cpu_cap[1] +
+               " GHz — timings read high", "warn"]);
+  perfTable.innerHTML = rows.map(([k, v, c]) =>
+    "<tr><td>" + esc(k) + "</td><td class=\"" + c + "\">" + esc(v) +
+    "</td></tr>").join("");
+}
 
 /* ---------------- monochrome projector ---------------- */
 const monoChk = document.getElementById("set-mono-laser");
@@ -2470,6 +2771,22 @@ function onState(s) {
   scopeBtns.forEach((b, i) => b.classList.toggle("active", i === sm));
   const pm = Math.round(s.p.prim3d || 0);
   prim3dBtns.forEach((b, i) => b.classList.toggle("active", i === pm));
+  const ft = Math.round(s.p.frac_type || 0) % FRACTAL_TYPES.length;
+  fracBtns.forEach((b, i) => b.classList.toggle("active", i === ft));
+  fracHint.textContent = FRACTAL_HINTS[ft];
+  const dm = Math.round(s.p.def_mode || 0);
+  defModeBtns.forEach((b, i) => b.classList.toggle("active", i === dm));
+  const dl = Math.round(s.p.def_life ?? 1);
+  defLifeBtns.forEach((b, i) => b.classList.toggle("active", i === dl));
+  const ds = s.deform_seeds || [];
+  if (JSON.stringify(ds) !== JSON.stringify(deformSeeds)) {
+    deformSeeds = ds;
+    if (!customModal.hidden) drawCustom();
+  }
+  document.getElementById("def-status").textContent = ds.length
+    ? ds.length + " seed" + (ds.length === 1 ? "" : "s") +
+      ((s.p.def_amt || 0) < 0.005 ? " · amount is 0" : "")
+    : "no seeds — + SEED, or SEED in EDIT POINTS…";
   pausedNow = !!s.paused;
   document.getElementById("t-pause").classList.toggle("active", pausedNow);
   const im = Math.round((s.p.ilda_mode || 0));
@@ -2481,6 +2798,7 @@ function onState(s) {
       el.value = st[key];
   hwState = { hw_flip_x: !!st.hw_flip_x, hw_flip_y: !!st.hw_flip_y };
   updateMonoLaser(st);
+  updatePerf(st.perf_panel !== false, s.perf);
   for (const [key, b] of Object.entries(hwBtns))
     b.classList.toggle("active", hwState[key]);
   const gm = s.geom || {};

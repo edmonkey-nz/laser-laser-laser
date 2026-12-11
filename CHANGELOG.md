@@ -3,6 +3,50 @@
 All notable changes to this project are documented here. This project
 adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.14.0] — 2026-12-12
+
+### Added
+
+- **A `fractal` shape** with four types: **koch** (the snowflake,
+  generalised: morph bends the bumps out, flat or in), **tree** (a branching
+  tree; morph is the fork angle), **mandelbrot** (the outline of the set,
+  traced as an equipotential line, a closed curve that hugs the set closer
+  as depth rises), and **julia** (a Julia set outline whose c follows one of
+  three paths as morph moves, so a saw on morph morphs it continuously). Each is drawn as one continuous line. Ratio A is
+  depth, and it moves continuously when the oscillator or an audio band
+  drives it. **Zoom** dives into the figure and adds detail as it goes;
+  the Mandelbrot's zoom target is picked with ratio B. Parts zoomed out of
+  view are blanked and crossed quickly.
+- **Endless dive** for koch and tree: the **dive** fader zooms in for ever
+  (above 0.50) or back out to the whole figure (below). Both fractals are
+  exactly self-similar, so the dive loops back one similarity step at a
+  time with no visible seam. The Mandelbrot and Julia sets' dive stops at
+  full zoom.
+- **Decay for the custom shape: drip, dissolve, shatter and fray.** Click
+  **SEED** in the custom shape editor, then click the outline to start the
+  decay there; seeds move with the outline when points are edited. STATIC,
+  GROW and LOOP set how each seed develops over time. Amount, spread and
+  grow speed are faders. **AUDIO HITS** plants a seed on every bass hit.
+  Seeds are saved with the pattern.
+- **A Performance panel** under Mask: frames and points actually sent
+  per second against their targets, points per frame and how many are
+  lit, and the render loop's load against the frame budget. Below that:
+  render and loop time (average and peak), the worst frame and the late
+  frames since the last reset, output drops, CPU use, and the LaserCube's
+  own counters. On Linux it warns when the CPU clock is capped. It can be
+  turned off in Settings → Engine.
+- New oscillator and audio targets: fractal zoom, decay amount, decay
+  spread.
+- MIDI: CCs 50–58 for the new parameters, and two pad actions, *decay:
+  plant seed* and *decay: heal*.
+
+### Fixed
+
+- **The MIDI ranges for the oscillator target and the three audio
+  destinations now cover the whole list.** They were fixed at 0–9 and
+  0–10, so a knob could not reach entries added since (ripple onward). The
+  ranges are now taken from the lists themselves.
+
 ## [1.13.0] — 2026-12-04
 
 ### Added

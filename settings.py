@@ -7,7 +7,8 @@ the scripts (atomic writes, hand-editable):
     "cc_mode": {"size": "catch", ...},  # per-param encoder mode
     "pps": 30000, "points": 800,        # runtime engine settings
     "hw_flip_x": true, "hw_flip_y": false,
-    "xfade_time": 2.0
+    "xfade_time": 2.0,
+    "perf_panel": true                  # show the Performance panel
   }
 
 Encoder modes:

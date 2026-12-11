@@ -26,7 +26,7 @@ Default MIDI CC map (channel-agnostic):
   Notes from C1 (36) upward select shapes.
 """
 
-__version__ = "1.13.0"
+__version__ = "1.14.0"
 
 import argparse
 import sys
@@ -51,7 +51,10 @@ from masks import MaskBank
 from settings import SettingsStore
 from vectorise import VectorSource
 from patterns import PatternBank
-from shapes import ShapeEngine, SHAPE_NAMES
+from perfstats import PerfStats
+from shapes import ShapeEngine, SHAPE_NAMES, LFO_TARGETS, AUDIO_DESTS
+from deform import DEFORM_MODES, DEFORM_LIFE
+from fractal import FRACTAL_TYPES
 
 crashlog.step("dependencies imported")
 
@@ -88,7 +91,11 @@ CC_MAP = {
     29: ("ilda_mode", 0.0, 2.0),
     30: ("scope_mode", 0.0, 4.0),
     31: ("audio_off", 0.0, 1.0),
-    32: ("lfo_target", 0.0, 9.0),
+    # Ranges for the list-index params are taken from the lists, so
+    # appending to a list cannot leave its last entries out of MIDI reach
+    # (lfo_target sat at 0..9 and the audio routes at 0..10 for several
+    # releases after those lists grew).
+    32: ("lfo_target", 0.0, float(len(LFO_TARGETS) - 1)),
     33: ("lfo_wave", 0.0, 4.0),
     34: ("lfo_rate", 0.0, 1.0),
     35: ("lfo_depth", 0.0, 1.0),
@@ -98,14 +105,23 @@ CC_MAP = {
     39: ("sweep_x_speed", 0.0, 1.0),
     40: ("sweep_y_speed", 0.0, 1.0),
     41: ("wave_type", 0.0, 4.0),
-    42: ("aud_bass_dest", 0.0, 10.0),
-    43: ("aud_mid_dest", 0.0, 10.0),
-    44: ("aud_high_dest", 0.0, 10.0),
+    42: ("aud_bass_dest", 0.0, float(len(AUDIO_DESTS) - 1)),
+    43: ("aud_mid_dest", 0.0, float(len(AUDIO_DESTS) - 1)),
+    44: ("aud_high_dest", 0.0, float(len(AUDIO_DESTS) - 1)),
     45: ("size_y", 0.02, 1.0),
     46: ("size_link", 0.0, 1.0),
     47: ("rotate", 0.0, 1.0),
     48: ("prim3d", 0.0, 7.0),
     49: ("lfo_uni", 0.0, 1.0),
+    50: ("frac_type", 0.0, float(len(FRACTAL_TYPES) - 1)),
+    51: ("frac_zoom", 0.0, 1.0),
+    52: ("def_mode", 0.0, float(len(DEFORM_MODES) - 1)),
+    53: ("def_amt", 0.0, 1.0),
+    54: ("def_spread", 0.0, 1.0),
+    55: ("def_speed", 0.0, 1.0),
+    56: ("def_life", 0.0, float(len(DEFORM_LIFE) - 1)),
+    57: ("def_audio", 0.0, 1.0),
+    58: ("frac_dive", 0.0, 1.0),
 }
 
 # value ranges for every MIDI-mappable parameter (used by custom mapping)
@@ -115,7 +131,8 @@ PARAM_RANGES = {key: (lo, hi) for key, lo, hi in CC_MAP.values()}
 # momentary "action" params: mappable like any other, but instead of
 # setting a value, a rising edge (value >= 64) fires a callback. The web
 # UI and MIDI both address these by name so LEARN works identically.
-ACTION_KEYS = ("act_pause", "act_stop_spin", "act_blank", "act_disarm")
+ACTION_KEYS = ("act_pause", "act_stop_spin", "act_blank", "act_disarm",
+               "act_def_seed", "act_def_heal")
 
 
 def _register_actions(engine, holder):
@@ -141,7 +158,11 @@ def _register_actions(engine, holder):
     return {"act_pause": toggle_pause,
             "act_stop_spin": stop_spin,
             "act_blank": toggle_blank,
-            "act_disarm": disarm}
+            "act_disarm": disarm,
+            # decay on the custom shape: a pad that plants a seed, and one
+            # that heals everything back to intact
+            "act_def_seed": engine.add_deform_seed,
+            "act_def_heal": engine.deform_heal}
 
 
 def custom_key_for_cc(custom, cc):
@@ -1073,6 +1094,9 @@ def main():
                   f"{engine.n_points} pts @ {engine.pps} pps")
     last = time.monotonic()
     fps_ema = 0.0
+    perf = PerfStats()
+    if web:
+        web.perf = perf
     armed_was = None          # arm transitions are logged, see below
     try:
         while True:
@@ -1089,7 +1113,9 @@ def main():
 
             vec.tick()
             a = audio.get() if (audio and audio.data) else None
+            t_r = time.monotonic()
             frame = engine.frame(dt, a)
+            render_s = time.monotonic() - t_r
             if engine.blanked:
                 frame[:, 2:6] = 0
             # masking happens before the preview/web/DAC split so all three
@@ -1126,14 +1152,23 @@ def main():
             # ceiling are applied inside out.write(), downstream of both.
             out_frame = hw_orient(frame, engine.hw_flip_x, engine.hw_flip_y)
             out_frame = geom.apply(out_frame)
-            if not out.write(out_frame, eff_pps) and dac:
+            t_w = time.monotonic()
+            ok = out.write(out_frame, eff_pps)
+            t_end = time.monotonic()
+            if not ok and dac:
                 print("[laser] frame dropped (DAC busy)")
+            # wait is the device's time, not ours: on the Helios it is the
+            # point clock pacing the loop, so it is spare time, not load
+            budget_s = eff_points / max(eff_pps, 1000)
+            perf.frame(frame, render_s, (t_w - now), t_end - t_w,
+                       budget_s, ok)
+            perf.tick(t_end, eff_points, eff_pps, out,
+                      engine.pattern_points or engine.pattern_pps)
 
             if not out.paces_loop:
                 # Helios paces us by blocking on GetStatus; everything else
                 # has to keep its own time.
-                frame_dt = eff_points / max(eff_pps, 1000)
-                spare = frame_dt - (time.monotonic() - now)
+                spare = budget_s - (time.monotonic() - now)
                 if spare > 0:
                     time.sleep(spare)
     except KeyboardInterrupt:

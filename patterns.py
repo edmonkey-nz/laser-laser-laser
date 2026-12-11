@@ -52,9 +52,10 @@ class PatternBank:
                 "midi_note": note,
                 "ilda_file": ilda_file or None,
             }
-            # optional extras: text, text_style, pps, points, custom_points
-            # (any may be None)
-            for k in ("text", "text_style", "pps", "points", "custom_points"):
+            # optional extras: text, text_style, pps, points, custom_points,
+            # deform_seeds (any may be None)
+            for k in ("text", "text_style", "pps", "points", "custom_points",
+                      "deform_seeds"):
                 v = (extra or {}).get(k)
                 if v is not None and v != "":
                     entry[k] = v
@@ -122,6 +123,10 @@ class PatternBank:
         # custom polygon points (only if the pattern carried them)
         if "custom_points" in entry:
             engine.set_custom_points(entry["custom_points"])
+            # Decay seeds belong to the outline they were placed on, so a
+            # pattern with an outline brings its seeds — or none, rather
+            # than inheriting whatever seeds the last shape had.
+            engine.set_deform_seeds(entry.get("deform_seeds") or [])
         # per-pattern PPS/points overrides (None clears back to system)
         engine.pattern_pps = entry.get("pps")
         engine.pattern_points = entry.get("points")

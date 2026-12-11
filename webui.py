@@ -10,7 +10,9 @@ Server → client:
                           uint8 blanked, then n × (uint16 x, uint16 y,
                           uint8 r, uint8 g, uint8 b), little-endian
   JSON "state" (5 Hz):    {"type":"state","p":{...},"shapes":[...],
-                           "fps":.., "midi":"..", "laser":bool}
+                           "fps":.., "midi":"..", "laser":bool,
+                           "perf":{...} or null}  (perfstats.py, 1 Hz,
+                                                   null while panel is off)
 
 Client → server (JSON):
   {"type":"set","key":"size","value":0.8}
@@ -19,6 +21,8 @@ Client → server (JSON):
   {"type":"params_reset"}                    (master reset: all params to defaults)
   {"type":"setting","key":"mono_laser","value":1}       (monochrome projector)
   {"type":"setting","key":"mono_laser_colour","value":0} (0=red 1=green 2=blue)
+  {"type":"setting","key":"perf_panel","value":1}       (Performance panel)
+  {"type":"perf_reset"}                      (clear worst / late / drop counts)
   {"type":"arm","value":true}                (laser output gate; never persisted)
   {"type":"max_brightness","value":0.05}     (hard output ceiling, 0..1)
   {"type":"output","value":"helios"}         (switch backend; always disarms)
@@ -31,6 +35,9 @@ Client → server (JSON):
   {"type":"pattern_unbind","name":"triad"}
   {"type":"ilda_select","name":"star.ild"}   (loads file, switches to ilda shape)
   {"type":"custom_points_set","points":[[x,y],...]}  (switches to custom shape)
+  {"type":"deform_seeds_set","seeds":[u,...]}   decay seeds on the custom shape
+  {"type":"deform_seed_add"}                    plant one at random
+  {"type":"deform_heal"} / {"type":"deform_clear"}
   {"type":"geom_corners","corners":[8 floats]} {"type":"geom_pincushion","value":0.3}
   {"type":"geom_test","value":true} {"type":"geom_reset"}
   {"type":"mask_set","polys":[[[x,y],...],...],"invert":false}  (live mask edit)
@@ -88,6 +95,7 @@ class WebUI:
         self.out_error = None        # last output-switch failure, for the UI
         self.diag = None             # last diagnostics run, for the UI
         self.diag_t = 0.0
+        self.perf = None             # PerfStats; attached by the render loop
         self._midi_ports = []
         self._midi_ports_t = 0.0
         self._latest = None          # packed frame bytes
@@ -252,12 +260,22 @@ class WebUI:
                             "mono_laser_thresh": getattr(
                                 self.engine, "mono_laser_thresh", 0.5),
                             "xfade_time": self.engine.xfade_time,
+                            "perf_panel": bool(
+                                self.settings.get("perf_panel", True)),
                         },
+                        # only shipped while the panel is on: nobody reads it
+                        # otherwise, and it changes every second
+                        "perf": (self.perf.snapshot
+                                 if self.perf and
+                                 self.settings.get("perf_panel", True)
+                                 else None),
                         "ilda_files": self.ilda.names(),
                         "ilda_file": self.engine.ilda_name,
                         "text": self.engine.text_str,
                         "text_style": self.engine.text_style,
                         "custom_points": self.engine.custom_points,
+                        "deform_seeds": [u for u, _a in
+                                         self.engine.deform_seeds],
                         "override": {
                             "pps": self.engine.pattern_pps,
                             "points": self.engine.pattern_points,
@@ -409,6 +427,8 @@ class WebUI:
                     "pps": self.engine.pattern_pps,
                     "points": self.engine.pattern_points,
                     "custom_points": self.engine.custom_points or None,
+                    "deform_seeds": [u for u, _a in self.engine.deform_seeds]
+                    if self.engine.custom_points else None,
                 })
         elif t == "pattern_load":
             self.bank.apply_entry(msg.get("name", ""), self.engine,
@@ -433,6 +453,18 @@ class WebUI:
                 self.engine.set_custom_points(pts)
                 from shapes import SHAPE_NAMES as _SN
                 self.engine.set_param("shape", _SN.index("custom"))
+        elif t == "deform_seeds_set":
+            seeds = msg.get("seeds", [])
+            if isinstance(seeds, list):
+                self.engine.set_deform_seeds(
+                    [float(u) for u in seeds
+                     if isinstance(u, (int, float))])
+        elif t == "deform_seed_add":
+            self.engine.add_deform_seed()
+        elif t == "deform_heal":
+            self.engine.deform_heal()
+        elif t == "deform_clear":
+            self.engine.clear_deform()
         elif t == "pattern_override":
             # per-pattern PPS/points; empty/null clears back to system
             v = msg.get("pps")
@@ -523,6 +555,8 @@ class WebUI:
                 v = float(max(0.0, min(1.0, val)))
                 self.engine.mono_laser_thresh = v
                 self.settings.set("mono_laser_thresh", v)
+            elif key == "perf_panel":
+                self.settings.set("perf_panel", bool(val))
             elif key in ("hw_flip_x", "hw_flip_y", "mono_laser",
                          "mono_laser_ttl"):
                 setattr(self.engine, key, bool(val))
@@ -536,6 +570,9 @@ class WebUI:
                        if 0 <= i < len(MONO_LASER_COLOURS) else "r")
                 self.engine.mono_laser_colour = col
                 self.settings.set("mono_laser_colour", col)
+        elif t == "perf_reset":
+            if self.perf:
+                self.perf.reset()
         elif t == "vec_source":
             mode = msg.get("mode", "off")
             self.vec.set_mode(mode, msg.get("device"))

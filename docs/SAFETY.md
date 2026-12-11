@@ -258,6 +258,18 @@ engine is built to avoid one:
   box's uprights project to four points.
 - **The fluid shape is a vortex flow**, which has no sinks, so samples cannot
   converge into a pile.
+- **Fractals are single closed curves too.** The tree retraces its branches
+  rather than jumping between them. When zoom pushes part of a fractal out
+  of view, that part is blanked, kept at the edge of the view rather than
+  thrown to wherever it would land, and crossed quickly in the dark; during
+  an endless dive, detail outside the view is not built at all. A Julia
+  set's level is held above the point where it would split into separate
+  pieces, so it stays one loop.
+- **Decay on the custom shape is bounded and re-spaced.** Drip and fray
+  change the outline's shape, so it is resampled by arc length afterwards.
+  Shatter moves each piece rigidly, and the blanked travel across each crack
+  is spread over several samples rather than taken in one jump. Dissolve
+  changes intensity only.
 
 **ILDA files are not covered.** They are drawn as the file describes them. On
 load the app checks for runs of lit points on one coordinate and prints a
