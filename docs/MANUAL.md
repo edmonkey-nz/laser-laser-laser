@@ -59,7 +59,14 @@ Through" loopback); pick a specific port in Settings → MIDI input, or
 pass `--midi <substring>` for a one-off session. The activity dot in the
 header and Settings lights on any incoming message and the modal shows a
 running count, so "working but unmapped" and "no data at all" look
-different.
+different. A controller that is unplugged reconnects by itself when it is
+plugged back in.
+
+**Knob box**: the 16-knob, 4-bank box with a screen (`magic-midi-box`)
+has its own layout of 64 knobs and 8 switches, shows every parameter's
+name and value on its screen, follows changes made anywhere else, and
+resets a parameter when its knob is pushed. LEARN works with it the same
+way. See [MIDIBOX.md](MIDIBOX.md).
 
 **Keyboard** (desktop window): `1–9` shapes, `←/→` ratio A, `↑/↓` ratio
 B, `[`/`]` size, `m` morph, `s` spin, `h` hue, `a` audio amount, `d`/`D`
@@ -888,6 +895,8 @@ PyInstaller bundle flattens to the same layout. Docs and helper scripts
 live in `docs/` and `scripts/`.
 
 - `laserx3.py` — main app (render loop, MIDI, audio, preview)
+- `midibox.py` — the knob box: its protocol, default layout, labels and
+  value echo (see [MIDIBOX.md](MIDIBOX.md))
 - `laser_output.py` — output safety layer (ARM gate, brightness ceiling,
   watchdog, blank-on-exit); reusable in other projects unchanged
 - `helios.py` — Helios DAC backend (USB, ctypes over libHeliosDacAPI)

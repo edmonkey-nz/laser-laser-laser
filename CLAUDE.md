@@ -24,6 +24,7 @@ python laserx3.py --list-midi      # enumerate MIDI ports
 python laserx3.py --list-lasercubes           # discover LaserCubes
 python laserx3.py --version
 
+python scripts/midibox_sim.py      # fake knob box on virtual MIDI ports
 python scripts/lasercube_sim.py    # fake LaserCube: test the whole path,
                                    # zero photons. --stall-after / --drop /
                                    # --refuse-enable / --temperature / etc.
@@ -168,7 +169,14 @@ funnels into it: `set_param()` for one value, `apply_params()` for a whole set
 (which snaps or crossfades depending on `engine.xfade`). Browser, MIDI and
 preview keyboard are three peers writing the same dict, which is why they stay
 in sync for free. MIDI actions that aren't parameters live in `ACTION_KEYS`
-(`laserx3.py`).
+(`laserx3.py`). `MIDI_ALLOWED` (`PARAM_RANGES` + `ACTION_KEYS`) is the
+allowlist for anything MIDI can reach; arm and the ceiling must never join it.
+
+The knob box (`midibox.py`, `docs/MIDIBOX.md`) is the one MIDI port with its
+own routing: its CCs go through a channel-aware bank/knob layout, never
+`CC_MAP` (they overlap), and a `midi-service` thread sends it labels and
+value echo as differences. That thread also does hot-plug for every port.
+Test it with `scripts/midibox_sim.py` (virtual ports).
 
 ### Browser control surface
 

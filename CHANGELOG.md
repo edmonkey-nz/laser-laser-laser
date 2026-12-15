@@ -3,6 +3,53 @@
 All notable changes to this project are documented here. This project
 adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.15.0] — 2026-12-14
+
+### Added
+
+- **Knob box support.** A USB MIDI box with 16 endless knobs over 4 banks,
+  8 switches and a screen (USB name `magic-midi-box`) now shows the name
+  and current value of every parameter on its knobs. Pick it in
+  **Settings → MIDI input**. With no port saved it is picked on its own.
+  - It has its own **channel-aware layout**: each bank is its own MIDI
+    channel, so 64 knobs reach 64 parameters (bank 1 the figure, 2 colour
+    and effects, 3 copies and movement, 4 oscillator, audio routing and
+    decay). Its CCs no longer fall into the ordinary CC map, where CC 20
+    was flip Y on every bank.
+  - **LEARN** with the box binds the knob you turn on the bank you're on,
+    and the box's screen shows the new name. × in the mapping table
+    returns a parameter to its default slot; **DEFAULT LAYOUT** forgets
+    every learned box binding. Only changes from the default are stored
+    (`box_map` in `settings.json`).
+  - **Value echo**: a change from the browser, a pattern load, a
+    crossfade or a reset moves the knob's value on the box. A value the
+    box sent is never sent back.
+  - **Pushing a knob** resets its parameter to the factory default.
+  - **Switches** default to blank, pause, stop spin, DISARM, decay seed,
+    decay heal, mono and crossfade. Settings → MIDI input → *box switches*
+    says whether they are momentary (a press flips) or latching (blank,
+    pause, mono and crossfade follow the switch). Nothing on the box can
+    arm the laser or move the brightness ceiling.
+  - The box's HELLO (sent when it starts, and from its menu) and the
+    **RESEND LABELS** button both send every label and value again.
+- **MIDI hot-plug**, for every controller: an unplugged port is closed,
+  and the chosen one reopens when it is plugged back in, without a
+  restart. Choosing *— disconnected —* stays disconnected.
+- A **crossfade on/off** action, mappable like blank and pause.
+- `shape`, `hue` and the Effects faders (ripple, tilt, tumble,
+  perspective, comet) can be learned in the mapping table.
+- `scripts/midibox_sim.py`: a fake knob box on virtual MIDI ports, for
+  testing all of the above without one.
+
+### Fixed
+
+- A learned `ripples` (warp frequency) spanned 0–1 instead of 1–12, and the
+  other Effects faders had no MIDI range of their own.
+- The oscillator's rate, depth and dropoff were listed twice in the MIDI
+  mapping table.
+- MIDI learn accepted any engine parameter name. It is now limited to the
+  mappable parameters and actions.
+
 ## [1.14.0] — 2026-12-12
 
 ### Added

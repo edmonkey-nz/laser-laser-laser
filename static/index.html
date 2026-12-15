@@ -134,6 +134,7 @@
   #map-table td { padding: .28rem .3rem; border-top: 1px solid var(--panel-edge); }
   #map-table td.cc { color: var(--ink-dim); font-variant-numeric: tabular-nums; }
   #map-table td.cc.custom { color: var(--accent); }
+  .box-status { font-size: .78rem; color: var(--ink-dim); }
   #map-table button { font: inherit; font-size: .7rem; cursor: pointer;
     background: var(--track); color: var(--ink); border: none;
     border-radius: 4px; padding: .25rem .5rem; }
@@ -915,6 +916,19 @@ speed.">UNIPOLAR</button>
       </select></div>
     <div class="set-row"><label>activity</label>
       <span id="midi-act"><i class="mdot"></i><span id="midi-count">0 messages</span></span></div>
+    <div id="box-set" hidden>
+      <div class="set-row"><label>knob box</label>
+        <span id="box-status" class="box-status">—</span></div>
+      <div class="set-row"><label for="box-switches">box switches</label>
+        <select id="box-switches" title="momentary: a press flips blank, pause, mono, xfade | latching: they follow the switch">
+          <option value="momentary">momentary</option>
+          <option value="latching">latching</option>
+        </select></div>
+      <div class="toggles">
+        <button id="box-resend" title="send every label and value to the box again">RESEND LABELS</button>
+        <button id="box-reset" title="forget every learned box binding">DEFAULT LAYOUT</button>
+      </div>
+    </div>
     <h3>Engine</h3>
     <div class="set-row"><label for="set-points">points / frame</label>
       <input id="set-points" type="number" min="100" max="3000" step="50"></div>
@@ -944,7 +958,11 @@ speed.">UNIPOLAR</button>
     </div>
     <h3>MIDI mapping</h3>
     <div class="map-hint">LEARN, then move a knob on your controller.
-      Highlighted CC numbers are custom; × returns a row to its default.</div>
+      Highlighted CC numbers are custom; × returns a row to its default.
+      <span id="box-map-hint" hidden>With the knob box connected the column
+      shows its bank and knob (B2 K5) or switch (SW3); LEARN binds the knob
+      you turn on the bank you're on, and its screen shows the name. A push
+      resets that knob's parameter.</span></div>
     <table id="map-table"></table>
   </div>
 </div>
@@ -2382,7 +2400,12 @@ MAPPABLE.push(["lfo_rate","lfo rate"], ["lfo_depth","lfo depth"],
               ["act_blank", "\u25b6 blank (button)"],
               ["act_disarm", "\u25b6 DISARM laser (button)"],
               ["act_def_seed", "\u25b6 decay: plant seed (button)"],
-              ["act_def_heal", "\u25b6 decay: heal (button)"]);
+              ["act_def_heal", "\u25b6 decay: heal (button)"],
+              ["act_xfade", "\u25b6 crossfade on/off (button)"]);
+MAPPABLE.unshift(["shape", "shape"], ["hue", "hue"]);
+// one row per key: the lfo faders were listed twice
+for (let i = MAPPABLE.length - 1; i >= 0; i--)
+  if (MAPPABLE.findIndex(m => m[0] === MAPPABLE[i][0]) !== i) MAPPABLE.splice(i, 1);
 
 const setEls = {
   points: document.getElementById("set-points"),
@@ -2524,24 +2547,66 @@ let midiPortsFp = "";
 midiPortSel.addEventListener("change", () =>
   send({ type: "midi_port", name: midiPortSel.value }));
 
+/* knob box: status line, switch type, resend / default layout */
+const boxSet = document.getElementById("box-set");
+const boxSwitchSel = document.getElementById("box-switches");
+boxSwitchSel.addEventListener("change", () =>
+  send({ type: "midi_box_switches", mode: boxSwitchSel.value }));
+document.getElementById("box-resend").addEventListener("click", () =>
+  send({ type: "midi_box_resend" }));
+document.getElementById("box-reset").addEventListener("click", () => {
+  if (confirm("Forget every learned knob-box binding and go back to the default layout?"))
+    send({ type: "midi_box_reset" });
+});
+function renderBoxStatus(box) {
+  boxSet.hidden = !box.on;
+  document.getElementById("box-map-hint").hidden = !box.on;
+  if (!box.on) return;
+  const parts = [];
+  parts.push(box.out ? "labels out" : "no output port yet");
+  if (box.hello)
+    parts.push(`firmware ${box.hello[1]}.${box.hello[2]}, protocol ${box.hello[0]}`);
+  else
+    parts.push("no HELLO heard yet");
+  parts.push(`${box.resends || 0} label set${box.resends === 1 ? "" : "s"} sent`);
+  if (box.errors) parts.push(`${box.errors} error${box.errors === 1 ? "" : "s"}: ${box.error}`);
+  document.getElementById("box-status").textContent = parts.join(" · ");
+  if (document.activeElement !== boxSwitchSel)
+    boxSwitchSel.value = box.switches || "momentary";
+}
+
 const mapTable = document.getElementById("map-table");
 let mapFp = "";
 const FADER_KEYS = new Set();
 for (const defs of Object.values(FADERS))
   for (const d of defs) FADER_KEYS.add(d[0]);
-function renderMap(ccMap, ccCustom, ccMode, learnParam) {
+// "b2k5" -> "B2 K5", "sw3" -> "SW3"
+const boxSlotName = (s) => s.toUpperCase().replace("K", " K");
+function renderMap(ccMap, ccCustom, ccMode, learnParam, box) {
   mapTable.innerHTML = "";
+  // with the knob box as the port, its own layout is what the knobs do
+  const boxOn = !!(box && box.on);
+  const boxSlots = {};
+  if (boxOn)
+    for (const [slot, k] of Object.entries(box.map || {}))
+      (boxSlots[k] = boxSlots[k] || []).push(slot);
   for (const [key, label] of MAPPABLE) {
     const tr = document.createElement("tr");
     const cc = (key in (ccCustom || {})) ? ccCustom[key] : ccMap[key];
-    const isCustom = key in (ccCustom || {});
+    const isCustom = boxOn ? (box.custom || []).includes(key)
+                           : key in (ccCustom || {});
     const tdName = document.createElement("td");
     tdName.textContent = label;
     const tdCc = document.createElement("td");
     tdCc.className = "cc" + (isCustom ? " custom" : "");
-    tdCc.textContent = cc !== undefined ? "CC " + cc : "—";
+    if (boxOn)
+      tdCc.textContent = (boxSlots[key] || []).sort((a, b) =>
+        a.localeCompare(b, undefined, {numeric: true}))
+        .map(boxSlotName).join(" · ") || "—";
+    else
+      tdCc.textContent = cc !== undefined ? "CC " + cc : "—";
     const tdMode = document.createElement("td");
-    if (FADER_KEYS.has(key)) {
+    if (FADER_KEYS.has(key) && !boxOn) {
       const sel = document.createElement("select");
       sel.className = "mode-sel";
       for (const [v, lbl] of [["absolute","abs"],["relative","rel"],
@@ -2814,11 +2879,13 @@ function onState(s) {
   const gtb = document.getElementById("geom-test-btn");
   gtb.classList.toggle("active", geomTest);
   gtb.textContent = geomTest ? "HIDE TEST PATTERN" : "SHOW TEST PATTERN";
-  const mfp = JSON.stringify([s.cc_map, s.cc_custom, s.cc_mode, s.midi_learn_param]);
+  const box = (s.midi || {}).box || {on: false};
+  const mfp = JSON.stringify([s.cc_map, s.cc_custom, s.cc_mode, s.midi_learn_param,
+                              box.on, box.map, box.custom]);
   if (mfp !== mapFp) {
     mapFp = mfp;
     renderMap(s.cc_map || {}, s.cc_custom || {}, s.cc_mode || {},
-              s.midi_learn_param);
+              s.midi_learn_param, box);
   }
   for (const key of TOGGLES)
     toggleBtns[key].classList.toggle("active", s.p[key] > 0.5);
@@ -2843,6 +2910,7 @@ function onState(s) {
     midiPortSel.innerHTML = opts;
   }
   document.querySelector("#midi-act .mdot").classList.toggle("on", !!mi.active);
+  renderBoxStatus(mi.box || {on: false});
   document.getElementById("midi-count").textContent =
     (mi.count || 0) + " message" + (mi.count === 1 ? "" : "s") +
     (mi.port === "none" || !mi.port ? " \u2014 no port connected" : "");

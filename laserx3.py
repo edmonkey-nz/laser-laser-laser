@@ -24,9 +24,10 @@ Default MIDI CC map (channel-agnostic):
   CC18→mono  CC19→flip X  CC20→flip Y  CC21→dotify
   Notes bound to patterns (MIDI learn in the web UI) load those patterns.
   Notes from C1 (36) upward select shapes.
+  The knob box has its own 4-bank layout instead (midibox.py, docs/MIDIBOX.md).
 """
 
-__version__ = "1.14.0"
+__version__ = "1.15.0"
 
 import argparse
 import sys
@@ -55,6 +56,7 @@ from perfstats import PerfStats
 from shapes import ShapeEngine, SHAPE_NAMES, LFO_TARGETS, AUDIO_DESTS
 from deform import DEFORM_MODES, DEFORM_LIFE
 from fractal import FRACTAL_TYPES
+import midibox
 
 crashlog.step("dependencies imported")
 
@@ -124,30 +126,41 @@ CC_MAP = {
     58: ("frac_dive", 0.0, 1.0),
 }
 
-# value ranges for every MIDI-mappable parameter (used by custom mapping)
+# Value ranges for every MIDI-mappable parameter. This is also the
+# allowlist: a controller (or a hand-edited settings.json) can reach these
+# keys and ACTION_KEYS and nothing else. Nothing in either can arm the
+# laser or move the brightness ceiling (docs/SAFETY.md).
 PARAM_RANGES = {key: (lo, hi) for key, lo, hi in CC_MAP.values()}
+# learnable, but with no default CC of their own
+PARAM_RANGES.update({
+    "shape": (0.0, float(len(SHAPE_NAMES) - 1)),
+    "warp_amt": (0.0, 1.0), "warp_freq": (1.0, 12.0),
+    "warp_speed": (0.0, 1.0),
+    "tilt_x": (0.0, 1.0), "tilt_y": (0.0, 1.0), "tumble": (0.0, 1.0),
+    "persp": (0.0, 1.0),
+    "chase_amt": (0.0, 1.0), "chase_speed": (0.0, 1.0),
+})
 
 
 # momentary "action" params: mappable like any other, but instead of
 # setting a value, a rising edge (value >= 64) fires a callback. The web
 # UI and MIDI both address these by name so LEARN works identically.
 ACTION_KEYS = ("act_pause", "act_stop_spin", "act_blank", "act_disarm",
-               "act_def_seed", "act_def_heal")
+               "act_def_seed", "act_def_heal", "act_xfade")
+MIDI_ALLOWED = frozenset(PARAM_RANGES) | frozenset(ACTION_KEYS)
 
 
 def _register_actions(engine, holder):
     """holder carries a late-bound .out (the SafeOutput), which does not
-    exist yet when MIDI is set up."""
+    exist yet when MIDI is set up.
 
-    def toggle_pause():
-        engine.paused = not engine.paused
+    Returns (actions, toggles): actions fire on a press; toggles are the
+    on/off ones, as (get, set) pairs, so a latching switch can set them to
+    its position instead of flipping them."""
 
     def stop_spin():
         engine.set_param("spin", 0.5)
         engine.rot = 0.0
-
-    def toggle_blank():
-        engine.blanked = not engine.blanked
 
     def disarm():
         # One-way on purpose: a MIDI accident should never arm a laser.
@@ -155,14 +168,21 @@ def _register_actions(engine, holder):
             holder.out.disarm()
             print("[laser] disarmed (MIDI)")
 
-    return {"act_pause": toggle_pause,
-            "act_stop_spin": stop_spin,
-            "act_blank": toggle_blank,
-            "act_disarm": disarm,
-            # decay on the custom shape: a pad that plants a seed, and one
-            # that heals everything back to intact
-            "act_def_seed": engine.add_deform_seed,
-            "act_def_heal": engine.deform_heal}
+    def set_attr(name):
+        return lambda on: setattr(engine, name, bool(on))
+
+    toggles = {"act_pause": (lambda: engine.paused, set_attr("paused")),
+               "act_blank": (lambda: engine.blanked, set_attr("blanked")),
+               "act_xfade": (lambda: engine.xfade, set_attr("xfade"))}
+    actions = {k: (lambda g=g, s=s: s(not g()))
+               for k, (g, s) in toggles.items()}
+    actions.update({"act_stop_spin": stop_spin,
+                    "act_disarm": disarm,
+                    # decay on the custom shape: a pad that plants a seed,
+                    # and one that heals everything back to intact
+                    "act_def_seed": engine.add_deform_seed,
+                    "act_def_heal": engine.deform_heal})
+    return actions, toggles
 
 
 def custom_key_for_cc(custom, cc):
@@ -192,6 +212,20 @@ NOTE_SHAPE_BASE = 36  # C1 selects shape 0, C#1 shape 1, ...
 
 
 class MidiInput:
+    """One MIDI input port, chosen in Settings (or --midi, or the first real
+    device), plus the knob box's output when that port is the box.
+
+    A daemon service thread rescans the ports every SCAN_S seconds: a
+    controller that is unplugged is closed, and the chosen one is reopened
+    when it comes back, so a replug needs no restart. When the open port is
+    the knob box (midibox.py) its CCs go through the box's own layout, not
+    CC_MAP, and the same thread keeps the box's labels and values in step.
+    Nothing here waits on a device: a missing port is a normal state.
+    """
+
+    SCAN_S = 2.0
+    TICK_S = 1.0 / midibox.ECHO_HZ
+
     def __init__(self, engine, port_hint=None, bank=None, ilda_lib=None,
                  settings=None):
         self.engine = engine
@@ -200,41 +234,57 @@ class MidiInput:
         self.settings = settings
         self.port = None
         self.port_name = "none"
+        self.box = None            # midibox.BoxLink while the box is open
         self.last_msg = 0.0        # monotonic time of last incoming message
         self.msg_count = 0
         self._caught = {}          # catch-mode: has the knob caught the value?
         self._catch_last = {}      # catch-mode: last raw value seen per param
         self.out = None            # SafeOutput, attached once it exists
-        self._actions = _register_actions(engine, self)
+        self._actions, self._toggles = _register_actions(engine, self)
         self._act_last = {}        # action CCs: last value, for edge detection
+        self._lock = threading.RLock()   # port open/close, any thread
+        self._retired = []         # BoxLinks for the service thread to close
+        self._defaults = engine.default_params()
+        self._service_err_t = 0.0
         names = self.list_ports()
+        self.ports = names
         saved = settings.get("midi_port") if settings else None
         name = self._pick(names, port_hint, saved)
+        # What to reconnect to when it (re)appears: the CLI hint, else the
+        # saved port, else whatever was auto-picked. A saved port that is
+        # missing at start-up still wins once it is plugged in.
+        self._want_hint = port_hint
+        self._want_name = saved or name
+        self._user_off = False     # "— disconnected —" chosen this session
         if name:
-            self.open_port(name)
+            self.open_port(name, user=False)
         elif names:
             print(f"[midi] no controller auto-selected "
                   f"(available: {names}) — pick one in Settings")
         else:
             print("[midi] no MIDI input ports found")
+        threading.Thread(target=self._service, name="midi-service",
+                         daemon=True).start()
 
     @staticmethod
-    def list_ports():
+    def list_ports(quiet=False):
         try:
             import mido
             return mido.get_input_names()
         except ImportError:
-            print("[midi] mido not installed — MIDI disabled")
+            if not quiet:
+                print("[midi] mido not installed — MIDI disabled")
             return []
         except Exception as e:
-            print(f"[midi] backend unavailable ({e}) — MIDI disabled")
+            if not quiet:
+                print(f"[midi] backend unavailable ({e}) — MIDI disabled")
             return []
 
     @staticmethod
     def _pick(names, hint, saved):
-        """Choose a port: CLI hint > saved setting > first real device.
-        'Midi Through' (the ALSA loopback that is always port 0) is never
-        auto-picked — it swallows everything silently."""
+        """Choose a port: CLI hint > saved setting > the knob box > first
+        real device. 'Midi Through' (the ALSA loopback that is always port
+        0) is never auto-picked — it swallows everything silently."""
         if not names:
             return None
         if hint:
@@ -244,46 +294,156 @@ class MidiInput:
             print(f"[midi] no port matching '{hint}', have: {names}")
             return None
         if saved:
-            if saved in names:
-                return saved
-            # ALSA client:port suffixes change across reboots — match base
-            import re
-            base = re.sub(r"\s+\d+:\d+$", "", saved).lower()
-            for n in names:
-                if re.sub(r"\s+\d+:\d+$", "", n).lower() == base:
-                    return n
+            found = MidiInput._match(names, saved)
+            if found:
+                return found
             print(f"[midi] saved port '{saved}' not present")
+        boxes = [n for n in names if midibox.is_box(n)]
+        if boxes:
+            return boxes[0]
         real = [n for n in names if "midi through" not in n.lower()]
         return real[0] if real else None
 
-    def open_port(self, name):
-        """(Re)connect to a port at runtime. Empty name disconnects."""
+    @staticmethod
+    def _match(names, wanted):
+        """The port called `wanted`, allowing for ALSA's client:port suffix,
+        which changes across reboots and replugs."""
+        if wanted in names:
+            return wanted
+        base = midibox.port_base(wanted)
+        for n in names:
+            if midibox.port_base(n) == base:
+                return n
+        return None
+
+    def open_port(self, name, user=True):
+        """(Re)connect to a port at runtime. Empty name disconnects.
+        user=True is a choice made in Settings: it becomes the port to
+        reconnect to after a replug."""
         try:
             import mido
         except ImportError:
             return False
-        if self.port:
+        with self._lock:
+            if user:
+                self._want_hint = None
+                self._want_name = name or None
+                self._user_off = not name
+            self._close_port()
+            if not name:
+                print("[midi] disconnected")
+                return True
             try:
-                self.port.close()
+                self.port = mido.open_input(name, callback=self._on_msg)
+            except Exception as e:
+                print(f"[midi] could not open '{name}': {e}")
+                return False
+            self.port_name = name
+            if midibox.is_box(name):
+                self.box = midibox.BoxLink(name)
+                print(f"[midi] listening on: {name} (knob box)")
+            else:
+                print(f"[midi] listening on: {name}")
+            return True
+
+    def _close_port(self):
+        port, self.port, self.port_name = self.port, None, "none"
+        box, self.box = self.box, None
+        if box:
+            # Only the service thread sends to the box, so only it closes
+            # the output: closing it from the web thread mid-send is a race
+            # inside rtmidi, and waiting for the send could hang the UI.
+            self._retired.append(box)
+        if port:
+            try:
+                port.close()
             except Exception:
                 pass
-        self.port = None
-        self.port_name = "none"
-        if not name:
-            print("[midi] disconnected")
-            return True
-        try:
-            self.port = mido.open_input(name, callback=self._on_msg)
-        except Exception as e:
-            print(f"[midi] could not open '{name}': {e}")
-            return False
-        self.port_name = name
-        print(f"[midi] listening on: {name}")
-        return True
 
     def active(self, window=0.6):
         return (time.monotonic() - self.last_msg) < window
 
+    # ---------------------------------------------------- service thread
+    def _service(self):
+        next_scan = time.monotonic() + self.SCAN_S
+        while True:
+            time.sleep(self.TICK_S)
+            try:
+                now = time.monotonic()
+                if now >= next_scan:
+                    next_scan = now + self.SCAN_S
+                    self._scan()
+                while self._retired:
+                    self._retired.pop().close_out()
+                box = self.box
+                if box:
+                    box.step(*self._box_wanted())
+            except Exception as e:
+                # this thread must outlive anything a device does to it
+                if time.monotonic() - self._service_err_t > 10.0:
+                    self._service_err_t = time.monotonic()
+                    print(f"[midi] service error: {e!r}")
+
+    def _scan(self):
+        """Hot-plug: drop a port that has gone, reopen the wanted one."""
+        names = self.list_ports(quiet=True)   # said once at start-up
+        self.ports = names
+        with self._lock:
+            if self.port and self.port_name not in names:
+                print(f"[midi] '{self.port_name}' unplugged — "
+                      f"will reconnect when it returns")
+                self._close_port()
+            if self._user_off:
+                return
+            target = None
+            if self._want_hint:
+                target = next((n for n in names
+                               if self._want_hint.lower() in n.lower()), None)
+            elif self._want_name:
+                target = self._match(names, self._want_name)
+            if target is None and not self.port:
+                # nothing wanted is here and nothing is open: the knob box
+                # is made for this app, so it is picked up on its own
+                target = next((n for n in names if midibox.is_box(n)), None)
+            if target and target != self.port_name:
+                self.open_port(target, user=False)
+
+    def _box_map(self):
+        overrides = self.settings.get("box_map", {}) if self.settings else {}
+        return midibox.effective(overrides, MIDI_ALLOWED)
+
+    def _box_wanted(self):
+        """What the box should show: {slot: label}, {knob slot: 0-127}."""
+        emap = self._box_map()
+        p = self.engine.p
+        labels = {s: midibox.short_label(k) for s, k in emap.items()}
+        values = {}
+        for s, k in emap.items():
+            if midibox.slot_kind(s) == "knob" and k in PARAM_RANGES:
+                lo, hi = PARAM_RANGES[k]
+                values[s] = midibox.to_cc(p.get(k, lo), lo, hi)
+        return labels, values
+
+    def box_state(self):
+        box = self.box
+        emap = self._box_map()
+        st = {"on": box is not None,
+              "switches": (self.settings.get("box_switches", "momentary")
+                           if self.settings else "momentary"),
+              "map": emap,
+              # params whose box slots differ from the default layout:
+              # the mapping table offers × for these
+              "custom": midibox.changed_keys(emap, MIDI_ALLOWED)}
+        if box:
+            st.update(box.state())
+        return st
+
+    def box_resend(self):
+        box = self.box
+        if box:
+            box.request_resend()
+
+    # ------------------------------------------------------- input path
     def _apply_cc(self, key, value, lo, hi, mode):
         """Turn a raw CC value into a parameter change per encoder mode."""
         eng = self.engine
@@ -319,9 +479,30 @@ class MidiInput:
             return
         eng.set_param(key, target)   # absolute
 
+    def _edge(self, key, value):
+        """Fire an action on a rising edge, ignore the falling edge."""
+        prev = self._act_last.get(key, 0)
+        self._act_last[key] = value
+        if value >= 64 and prev < 64:
+            fn = self._actions.get(key)
+            if fn:
+                fn()
+
     def _on_msg(self, msg):
         self.last_msg = time.monotonic()
         self.msg_count += 1
+        box = self.box
+        if msg.type == "sysex":
+            hello = midibox.parse_hello(msg.data)
+            if hello and box:
+                box.hello = hello
+                box.request_resend()
+                print(f"[midibox] HELLO: proto {hello[0]}, "
+                      f"firmware {hello[1]}.{hello[2]} — sending labels")
+            return
+        if box and msg.type == "control_change":
+            self._on_box_cc(box, msg)
+            return
         eng = self.engine
         if msg.type == "control_change":
             # knob learn takes priority (mirrors the pattern-note approach)
@@ -332,13 +513,7 @@ class MidiInput:
             custom = self.settings.custom_cc if self.settings else {}
             key = custom_key_for_cc(custom, msg.control)
             if key in ACTION_KEYS:
-                # actions: fire on a rising edge, ignore the falling edge
-                prev = self._act_last.get(key, 0)
-                self._act_last[key] = msg.value
-                if msg.value >= 64 and prev < 64 and self._actions:
-                    fn = self._actions.get(key)
-                    if fn:
-                        fn()
+                self._edge(key, msg.value)
                 return
             ent = build_cc_map(custom).get(msg.control)
             if ent:
@@ -366,9 +541,74 @@ class MidiInput:
                 eng.set_param("shape", idx)
                 print(f"[midi] shape → {SHAPE_NAMES[idx]}")
 
+    def _on_box_cc(self, box, msg):
+        """A CC from the knob box. Its CCs never reach CC_MAP: they overlap
+        it (CC 20 is flip Y there), and a bank is a channel, which CC_MAP
+        ignores. Encoder modes don't apply either: the box sends absolute
+        values and is kept in step by the value echo."""
+        hit = midibox.classify(msg.channel, msg.control)
+        if hit is None:
+            return
+        kind, slot = hit
+        eng = self.engine
+        st = self.settings
+        if kind != "push" and st and st.learn_param:
+            key = st.learn_param
+            st.learn_param = None
+            if key in MIDI_ALLOWED:
+                st.update("box_map", lambda o: midibox.bind(
+                    o, slot, key, MIDI_ALLOWED), {})
+                print(f"[midibox] {slot} -> {key}")
+            return
+        key = self._box_map().get(slot)
+        if not key:
+            return
+        if kind == "push":
+            # reset the knob's parameter to its factory default; the echo
+            # then moves the box's value to match
+            if msg.value >= 64 and key in PARAM_RANGES:
+                eng.set_param(key, float(self._defaults.get(key, 0.0)))
+            return
+        if kind == "knob":
+            if key in ACTION_KEYS:
+                self._edge(key, msg.value)
+            elif key in PARAM_RANGES:
+                lo, hi = PARAM_RANGES[key]
+                v = midibox.from_cc(msg.value, lo, hi)
+                if key in eng.DISCRETE:
+                    v = float(round(v))
+                eng.set_param(key, v)
+                box.note_value(slot, midibox.to_cc(v, lo, hi))
+            return
+        self._box_switch(key, msg.value >= 64)
+
+    def _box_switch(self, key, on):
+        """Momentary: a press flips the target. Latching: on/off toggles
+        follow the switch, and one-shot actions fire on every change, so a
+        latching switch needn't be flipped back before it works again."""
+        latching = (self.settings and
+                    self.settings.get("box_switches") == "latching")
+        eng = self.engine
+        if key in self._toggles:
+            get, put = self._toggles[key]
+            if latching:
+                put(on)
+            elif on:
+                put(not get())
+        elif key in ACTION_KEYS:
+            if latching or on:
+                self._actions[key]()
+        elif key in PARAM_RANGES:
+            lo, hi = PARAM_RANGES[key]
+            if latching:
+                eng.set_param(key, hi if on else lo)
+            elif on:
+                cur = eng.p.get(key, lo)
+                eng.set_param(key, lo if cur >= (lo + hi) / 2 else hi)
+
     def close(self):
-        if self.port:
-            self.port.close()
+        with self._lock:
+            self._close_port()
 
 
 HELIOS_USB_ID = ("1209", "e500")

@@ -8,7 +8,10 @@ the scripts (atomic writes, hand-editable):
     "pps": 30000, "points": 800,        # runtime engine settings
     "hw_flip_x": true, "hw_flip_y": false,
     "xfade_time": 2.0,
-    "perf_panel": true                  # show the Performance panel
+    "perf_panel": true,                 # show the Performance panel
+    "box_map": {"b1k3": "hue", ...},    # knob box: changes from the default
+                                        # layout ("" = slot left empty)
+    "box_switches": "momentary"         # knob box switches: or "latching"
   }
 
 Encoder modes:
@@ -51,6 +54,12 @@ class SettingsStore:
     def set(self, key, value):
         with self._lock:
             self.data[key] = value
+            self._write()
+
+    def update(self, key, fn, default=None):
+        """Read-modify-write one key under the lock: value = fn(old)."""
+        with self._lock:
+            self.data[key] = fn(self.data.get(key, default))
             self._write()
 
     # ---- custom MIDI CC bindings (param -> cc) ----

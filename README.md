@@ -1,6 +1,6 @@
 # Laser! Laser Laser!
 
-![version](https://img.shields.io/badge/version-1.14.0-blueviolet)
+![version](https://img.shields.io/badge/version-1.15.0-blueviolet)
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![platform](https://img.shields.io/badge/platform-Ubuntu%20%7C%20Windows%20%7C%20macOS-informational)
 ![ai-code](https://img.shields.io/badge/AI%20coded-YES-orange)
@@ -100,6 +100,8 @@ Python over the network, so it needs neither.
 - **[MANUAL.md](docs/MANUAL.md)** — every control explained: shapes,
   modulation, colour, geometry, the mask, ILDA / vectoriser / text,
   the pattern bank, MIDI mapping and settings
+- **[MIDIBOX.md](docs/MIDIBOX.md)** — the 16-knob box with a screen: its
+  layout, learn, labels and value echo, and a simulator to test without one
 - **[CHANGELOG.md](CHANGELOG.md)** — what changed, per release
 - **[PORTING.md](docs/PORTING.md)** — adopting the output safety layer in
   another Python project
@@ -108,7 +110,7 @@ Python over the network, so it needs neither.
 
 ## Version
 
-Current release: **1.14.0** (see `CHANGELOG.md`). Run `python laserx3.py
+Current release: **1.15.0** (see `CHANGELOG.md`). Run `python laserx3.py
 --version` to check the installed version.
 
 ## License

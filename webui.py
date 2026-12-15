@@ -44,6 +44,9 @@ Client → server (JSON):
   {"type":"mask_enable","value":true}
   {"type":"mask_save","name":"back wall"} {"type":"mask_load","name":"back wall"}
   {"type":"mask_delete","name":"back wall"}
+  {"type":"midi_box_resend"}                    knob box: send all labels again
+  {"type":"midi_box_reset"}                     knob box: default layout
+  {"type":"midi_box_switches","mode":"latching"}   or "momentary"
 POST /upload_ilda (raw body + X-Filename header) adds a file to the library.
 POST /upload_image (raw body) loads an image into the vectoriser.
   {"type":"vec_source","mode":"camera","device":0} | {"mode":"image"} | {"mode":"off"}
@@ -194,10 +197,12 @@ class WebUI:
                 if since_state >= state_dt and self._clients:
                     since_state = 0.0
                     # port scan is not free — refresh at most every 2 s
+                    # (the MIDI service thread rescans for hot-plug anyway;
+                    # its list is reused rather than scanning twice)
                     if time.time() - self._midi_ports_t > 2.0:
                         self._midi_ports_t = time.time()
                         if self.midi:
-                            self._midi_ports = self.midi.list_ports()
+                            self._midi_ports = list(self.midi.ports)
                     msg = json.dumps({
                         "type": "state",
                         "p": {k: v for k, v in self.engine.p.items()},
@@ -228,6 +233,8 @@ class WebUI:
                                       else False,
                             "count": self.midi.msg_count if self.midi
                                      else 0,
+                            "box": self.midi.box_state() if self.midi
+                                   else {"on": False},
                         },
                         "cc_map": {k: c for c, (k, _l, _h) in
                                    __import__("laserx3").build_cc_map(
@@ -491,12 +498,28 @@ class WebUI:
         elif t == "midi_learn_cc":
             param = msg.get("param", "")
             import laserx3 as _ls
-            valid = param in p or param in _ls.ACTION_KEYS
+            # the allowlist, not engine.p: arm and the ceiling are not in
+            # it, and nothing outside it can be learned (docs/SAFETY.md)
+            valid = param in _ls.MIDI_ALLOWED
             self.settings.learn_param = None \
                 if self.settings.learn_param == param \
                 else (param if valid else None)
         elif t == "midi_unmap":
-            self.settings.unmap(msg.get("param", ""))
+            param = msg.get("param", "")
+            self.settings.unmap(param)
+            import midibox
+            self.settings.update("box_map",
+                                 lambda o: midibox.unbind(o, param), {})
+        elif t == "midi_box_resend":
+            if self.midi:
+                self.midi.box_resend()
+        elif t == "midi_box_reset":
+            self.settings.set("box_map", {})
+            print("[midibox] layout back to defaults")
+        elif t == "midi_box_switches":
+            mode = msg.get("mode")
+            if mode in ("momentary", "latching"):
+                self.settings.set("box_switches", mode)
         elif t == "midi_mode":
             self.settings.set_mode(msg.get("param", ""),
                                    msg.get("mode", "absolute"))
