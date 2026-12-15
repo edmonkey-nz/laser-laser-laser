@@ -44,6 +44,8 @@ Client → server (JSON):
   {"type":"mask_enable","value":true}
   {"type":"mask_save","name":"back wall"} {"type":"mask_load","name":"back wall"}
   {"type":"mask_delete","name":"back wall"}
+  {"type":"audio_input","name":"..."}             "" = system default
+  {"type":"audio_rescan"}                       look for newly plugged inputs
   {"type":"midi_box_resend"}                    knob box: send all labels again
   {"type":"midi_box_reset"}                     knob box: default layout
   {"type":"midi_box_switches","mode":"latching"}   or "momentary"
@@ -77,7 +79,8 @@ OUTPUT_KINDS = ("none", "helios", "lasercube")
 class WebUI:
     def __init__(self, engine, port=8080, host="0.0.0.0", downsample=2,
                  bank=None, ilda_lib=None, vec=None, settings=None,
-                 midi=None, geom=None, mask=None, mask_bank=None):
+                 midi=None, geom=None, mask=None, mask_bank=None,
+                 audio=None):
         self.engine = engine
         self.port = port
         self.host = host
@@ -89,6 +92,7 @@ class WebUI:
         self.settings = settings or SettingsStore(
             os.path.join(HERE, "settings.json"))
         self.midi = midi
+        self.audio = audio
         self.geom = geom or GeometryCorrection()
         self.mask = mask or MaskFilter()
         self.mask_bank = mask_bank or MaskBank(
@@ -225,6 +229,7 @@ class WebUI:
                             "diag": self.diag,
                             "diag_t": self.diag_t,
                         },
+                        "audio": self.audio.state() if self.audio else None,
                         "midi": {
                             "port": self.midi.port_name if self.midi
                                     else "none",
@@ -495,6 +500,14 @@ class WebUI:
                 name = msg.get("name", "")
                 if self.midi.open_port(name):
                     self.settings.set("midi_port", name)
+        elif t == "audio_input":
+            if self.audio:
+                name = str(msg.get("name") or "")
+                self.settings.set("audio_input", name)
+                self.audio.select(name)
+        elif t == "audio_rescan":
+            if self.audio:
+                self.audio.rescan()
         elif t == "midi_learn_cc":
             param = msg.get("param", "")
             import laserx3 as _ls

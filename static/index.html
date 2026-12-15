@@ -161,9 +161,13 @@
           transition: background 120ms; }
   .mdot.on { background: #4ade80; box-shadow: 0 0 6px #4ade80; }
   #midi-act { font-size: .78rem; color: var(--ink-dim); }
-  #midi-port { font: inherit; font-size: .78rem; background: var(--track);
+  #midi-port, #audio-port { font: inherit; font-size: .78rem; background: var(--track);
     color: var(--ink); border: 1px solid transparent; border-radius: 4px;
     padding: .3rem .5rem; width: 100%; }
+  #audio-level { display: block; width: 100%; height: .5rem;
+    background: var(--track); border-radius: 4px; overflow: hidden; }
+  #audio-level i { display: block; height: 100%; width: 0;
+    background: #4ade80; transition: width 150ms linear; }
   #status b { color: var(--ink); font-weight: 500; }
 
   main {
@@ -755,6 +759,29 @@ speed.">UNIPOLAR</button>
           <div id="fracp" style="margin-top:.5rem"></div>
           <div class="map-hint" style="margin:.4rem 0 0" id="frac-hint"></div>
         </div>
+        <div class="param-sec" data-shape="creature" hidden>
+          <div class="mode-grid" id="crea-types"></div>
+          <div class="toggles" id="crea-paths" style="margin-top:.4rem"></div>
+          <div id="creap" style="margin-top:.5rem"></div>
+          <div class="map-hint" style="margin:.4rem 0 0" id="crea-hint"></div>
+        </div>
+        <div class="param-sec" data-shape="growth" hidden>
+          <div class="mode-grid" id="grow-dishes"></div>
+          <div class="toggles" id="grow-life" style="margin-top:.4rem"></div>
+          <div id="growp" style="margin-top:.4rem"></div>
+          <div class="map-hint" style="margin:.4rem 0 0" id="grow-nodraw" hidden>
+            Nothing drawn yet, so it grows in the round dish. Draw an outline
+            in the custom shape first.</div>
+          <div class="map-hint" style="margin:.4rem 0 0">ratio A = how fine
+            the folds are · ratio B = symmetry: 1 grows wild, 2 to 12 grow
+            that many matching arms (changing it starts again from a ring) ·
+            morph = thin coral fingers to fat lobes. Rate above 0.50 grows,
+            below it withers, 0.50 stops. To grow on the beat, set it to 0.50
+            and route bass to <em>growth rate</em> in Audio; to make it
+            throb, route bass to <em>growth swell</em>. Symmetry needs the
+            round dish. The other dishes show best with fine folds (ratio A
+            8 and up).</div>
+        </div>
         <div class="param-sec" data-shape="custom" hidden>
           <div class="ilda-row">
             <button id="custom-edit" style="flex:1">EDIT POINTS…</button>
@@ -908,6 +935,19 @@ speed.">UNIPOLAR</button>
       the beam is at 100%. Use the key switch, the shutter, eyewear and
       distance for bring-up on this projector. Dropping the ceiling is not
       a substitute.</div>
+
+    <h3>Audio input</h3>
+    <div class="set-row"><label for="audio-port">input</label>
+      <select id="audio-port" style="max-width:100%">
+        <option value="">system default</option>
+      </select></div>
+    <div class="set-row"><label>level</label>
+      <span id="audio-level" role="meter" aria-label="input level"><i></i></span></div>
+    <div class="set-row"><label>status</label>
+      <span id="audio-status" class="box-status">—</span></div>
+    <div class="toggles">
+      <button id="audio-rescan" title="Look for inputs plugged in since the app started. Stops the audio for a moment.">LOOK FOR NEW INPUTS</button>
+    </div>
 
     <h3>MIDI input</h3>
     <div class="set-row"><label for="midi-port">port</label>
@@ -1063,6 +1103,15 @@ const FADERS = {
   fracp: [
     ["frac_zoom", "zoom", 0, 1, 0.001],
     ["frac_dive", "dive", 0, 1, 0.001, 0.5],
+  ],
+  creap: [
+    ["crea_pace", "swim pace", 0, 1, 0.001],
+    ["crea_kick", "kick", 0, 1, 0.001],
+  ],
+  growp: [
+    ["grow_rate", "growth rate", 0, 1, 0.001, 0.5],
+    ["grow_swell", "swell", 0, 1, 0.001],
+    ["grow_drift", "drift", 0, 1, 0.001, 0.5],
   ],
   defp: [
     ["def_amt",    "amount",     0, 1, 0.001],
@@ -1554,7 +1603,8 @@ function renderBank(names, bindings, learn) {
 const LFO_TARGETS = ["morph","size","hue","ratio A","ratio B","spin",
                      "pos X","pos Y","dup spread","dotify",
                      "ripple","tilt y","comet","falloff",
-                     "fractal zoom","decay amount","decay spread"];
+                     "fractal zoom","decay amount","decay spread",
+                     "creature kick","growth rate","growth swell"];
 const LFO_WAVES = ["sine","triangle","square","saw","random"];
 const lfoTargetSel = document.getElementById("lfo-target");
 const lfoWaveSel = document.getElementById("lfo-wave");
@@ -2164,7 +2214,8 @@ ovrPoints.addEventListener("change", sendOverride);
 const AUDIO_DESTS = ["off","size","morph","brightness","hue","spin",
                      "dup spread","dotify","pos X","pos Y","ratio A",
                      "ripple","comet","perspective","falloff",
-                     "fractal zoom","decay amount","decay spread"];
+                     "fractal zoom","decay amount","decay spread",
+                     "creature kick","growth rate","growth swell"];
 const WAVE_TYPES2 = ["sine","triangle","saw","square","pulse"];
 const audSels = {
   aud_bass_dest: document.getElementById("aud-bass"),
@@ -2261,6 +2312,80 @@ const fracBtns = FRACTAL_TYPES.map((name, i) => {
   fracTypeEl.appendChild(b);
   return b;
 });
+
+/* ---------------- creature + growth ---------------- */
+/* Mirror creature.CREATURE_TYPES and CREA_PATHS, and growth.GROW_LIFE and
+   GROW_DISHES. */
+const CREATURES = [
+  ["jellyfish", "ratio A = tentacles · ratio B = their length · morph = how " +
+   "loosely they trail. Kick squeezes the bell, and the squeeze is what " +
+   "pushes it along."],
+  ["eel", "ratio A = waves along the body · ratio B = length · morph = how " +
+   "tightly it turns. Kick is a burst of speed."],
+];
+const CREA_BEAT = " To swim to the music, route bass to creature kick in " +
+  "Audio; at pace 0 only the music moves it.";
+const creaHint = document.getElementById("crea-hint");
+const creaBtns = CREATURES.map(([name, hint], i) => {
+  const b = document.createElement("button");
+  b.textContent = name;
+  b.addEventListener("click", () => {
+    send({ type: "set", key: "crea_type", value: i });
+    creaHint.textContent = hint + CREA_BEAT;
+  });
+  document.getElementById("crea-types").appendChild(b);
+  return b;
+});
+const creaPaths = document.getElementById("crea-paths");
+const creaPathBtns = [
+  ["stay", "Bobs in the middle."],
+  ["roam", "Swims about the field and turns back before the edge. A smaller size gives it more room."],
+  ["cross", "Swims right across, out of one side, and back in from it at another height."],
+].map(([name, tip], i) => {
+  const b = document.createElement("button");
+  b.textContent = name.toUpperCase();
+  b.title = tip;
+  b.addEventListener("click", () =>
+    send({ type: "set", key: "crea_path", value: i }));
+  creaPaths.appendChild(b);
+  return b;
+});
+const GROW_DISHES = [
+  ["round", "Grows in a circle. The only one that can be symmetric."],
+  ["square", "Fills a square."], ["heart", "Fills a heart."],
+  ["star", "Fills a star."],
+  ["drawn", "Fills the outline you drew for the custom shape."],
+];
+const growDishBtns = GROW_DISHES.map(([name, tip], i) => {
+  const b = document.createElement("button");
+  b.textContent = name;
+  b.title = tip;
+  b.addEventListener("click", () =>
+    send({ type: "set", key: "grow_dish", value: i }));
+  document.getElementById("grow-dishes").appendChild(b);
+  return b;
+});
+const GROW_LIFE = [
+  ["hold", "Grows until it fills the field, and stays."],
+  ["cycle", "Grows, holds for a moment, withers back to a ring and starts again."],
+];
+const growLifeBtns = GROW_LIFE.map(([name, tip], i) => {
+  const b = document.createElement("button");
+  b.textContent = name.toUpperCase();
+  b.title = tip;
+  b.addEventListener("click", () =>
+    send({ type: "set", key: "grow_life", value: i }));
+  document.getElementById("grow-life").appendChild(b);
+  return b;
+});
+{
+  const b = document.createElement("button");
+  b.textContent = "NEW SEED";
+  b.title = "Start a different growth. Saved with the pattern.";
+  b.addEventListener("click", () => send({ type: "set", key: "grow_seed",
+    value: Math.floor(Math.random() * 1000) }));
+  document.getElementById("grow-life").appendChild(b);
+}
 
 /* ---------------- decay (custom shape) ---------------- */
 /* Mirrors deform.DEFORM_MODES / DEFORM_LIFE. */
@@ -2391,6 +2516,8 @@ MAPPABLE.push(["lfo_rate","lfo rate"], ["lfo_depth","lfo depth"],
               ["ilda_mode", "ilda mode"], ["scope_mode", "scope mode"],
               ["prim3d", "3d solid"],
               ["frac_type", "fractal type"],
+              ["crea_type", "creature type"], ["grow_life", "growth cycle"],
+              ["crea_path", "creature path"], ["grow_dish", "growth dish"],
               ["def_mode", "decay mode"], ["def_life", "decay life"],
               ["def_audio", "decay audio hits"],
               ["audio_off", "audio stop"],
@@ -2401,6 +2528,7 @@ MAPPABLE.push(["lfo_rate","lfo rate"], ["lfo_depth","lfo depth"],
               ["act_disarm", "\u25b6 DISARM laser (button)"],
               ["act_def_seed", "\u25b6 decay: plant seed (button)"],
               ["act_def_heal", "\u25b6 decay: heal (button)"],
+              ["act_grow_seed", "\u25b6 growth: new seed (button)"],
               ["act_xfade", "\u25b6 crossfade on/off (button)"]);
 MAPPABLE.unshift(["shape", "shape"], ["hue", "hue"]);
 // one row per key: the lfo faders were listed twice
@@ -2546,6 +2674,37 @@ const midiPortSel = document.getElementById("midi-port");
 let midiPortsFp = "";
 midiPortSel.addEventListener("change", () =>
   send({ type: "midi_port", name: midiPortSel.value }));
+
+/* audio input: which one, how loud, and what went wrong */
+const audioSel = document.getElementById("audio-port");
+const audioStatus = document.getElementById("audio-status");
+const audioRescan = document.getElementById("audio-rescan");
+let audioFp = "";
+audioSel.addEventListener("change", () =>
+  send({ type: "audio_input", name: audioSel.value }));
+audioRescan.addEventListener("click", () => send({ type: "audio_rescan" }));
+function renderAudio(a) {
+  audioSel.disabled = audioRescan.disabled = !a;
+  audioStatus.textContent = a ? a.status : "off (started with --no-audio)";
+  // -60 dB to full scale: a linear meter would barely move on a line input
+  const db = a && a.level > 0 ? 20 * Math.log10(a.level) : -60;
+  document.querySelector("#audio-level i").style.width =
+    Math.max(0, Math.min(100, (db + 60) / 0.6)) + "%";
+  const fp = JSON.stringify(a ? [a.devices, a.want] : null);
+  if (fp === audioFp) return;
+  audioFp = fp;
+  audioSel.textContent = "";
+  const add = (value, label) => {
+    const o = document.createElement("option");
+    o.value = value; o.textContent = label;
+    audioSel.appendChild(o);
+  };
+  add("", "system default");
+  for (const d of (a ? a.devices : [])) add(d.name, d.label);
+  if (a && a.want && !a.devices.some(d => d.name === a.want))
+    add(a.want, a.want + " (not connected)");
+  audioSel.value = a ? a.want : "";
+}
 
 /* knob box: status line, switch type, resend / default layout */
 const boxSet = document.getElementById("box-set");
@@ -2839,6 +2998,18 @@ function onState(s) {
   const ft = Math.round(s.p.frac_type || 0) % FRACTAL_TYPES.length;
   fracBtns.forEach((b, i) => b.classList.toggle("active", i === ft));
   fracHint.textContent = FRACTAL_HINTS[ft];
+  const ct = Math.round(s.p.crea_type || 0) % CREATURES.length;
+  creaBtns.forEach((b, i) => b.classList.toggle("active", i === ct));
+  creaHint.textContent = CREATURES[ct][1] + CREA_BEAT;
+  const gl = Math.round(s.p.grow_life ?? 1);
+  growLifeBtns.forEach((b, i) => b.classList.toggle("active", i === gl));
+  creaPaths.hidden = ct !== 0;         // the eel always roams
+  const cp = Math.round(s.p.crea_path || 0);
+  creaPathBtns.forEach((b, i) => b.classList.toggle("active", i === cp));
+  const gd = Math.round(s.p.grow_dish || 0);
+  growDishBtns.forEach((b, i) => b.classList.toggle("active", i === gd));
+  document.getElementById("grow-nodraw").hidden =
+    !(gd === 4 && (s.custom_points || []).length < 3);
   const dm = Math.round(s.p.def_mode || 0);
   defModeBtns.forEach((b, i) => b.classList.toggle("active", i === dm));
   const dl = Math.round(s.p.def_life ?? 1);
@@ -2901,6 +3072,7 @@ function onState(s) {
     `<b>${s.fps.toFixed(0)}</b> fps · ` +
     `<i class="mdot${mi.active ? " on" : ""}"></i>midi <b>${esc(mi.port || "none")}</b> · ` +
     (s.laser ? `laser <b>live</b>` : `laser <b>off</b>`);
+  renderAudio(s.audio);
   const pfp = JSON.stringify([mi.ports, mi.port]);
   if (pfp !== midiPortsFp) {
     midiPortsFp = pfp;

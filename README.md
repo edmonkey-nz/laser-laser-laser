@@ -1,6 +1,6 @@
 # Laser! Laser Laser!
 
-![version](https://img.shields.io/badge/version-1.15.0-blueviolet)
+![version](https://img.shields.io/badge/version-1.16.0-blueviolet)
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![platform](https://img.shields.io/badge/platform-Ubuntu%20%7C%20Windows%20%7C%20macOS-informational)
 ![ai-code](https://img.shields.io/badge/AI%20coded-YES-orange)
@@ -12,6 +12,10 @@ LaserCube over the network.
 - Fractals - Koch snowflake, branching tree, Mandelbrot and morphing Julia
   outlines, with continuous depth, zoom you can drive from the LFO or audio,
   and an endless dive into the Koch and tree
+- Creatures - a jellyfish and an eel that swim, across the whole field if you
+  like, and can swim to the bass
+- Growth - one line that folds itself into coral, wild, symmetric or
+  inside a shape you draw, and withers back again
 - Text input
 - Draw polygons directly and save as patterns
 - Decay drawn polygons - drip, dissolve, shatter or fray from points you click
@@ -110,7 +114,7 @@ Python over the network, so it needs neither.
 
 ## Version
 
-Current release: **1.15.0** (see `CHANGELOG.md`). Run `python laserx3.py
+Current release: **1.16.0** (see `CHANGELOG.md`). Run `python laserx3.py
 --version` to check the installed version.
 
 ## License

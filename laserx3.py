@@ -27,9 +27,10 @@ Default MIDI CC map (channel-agnostic):
   The knob box has its own 4-bank layout instead (midibox.py, docs/MIDIBOX.md).
 """
 
-__version__ = "1.15.0"
+__version__ = "1.16.0"
 
 import argparse
+import re
 import sys
 import threading
 import time
@@ -56,6 +57,8 @@ from perfstats import PerfStats
 from shapes import ShapeEngine, SHAPE_NAMES, LFO_TARGETS, AUDIO_DESTS
 from deform import DEFORM_MODES, DEFORM_LIFE
 from fractal import FRACTAL_TYPES
+from creature import CREA_PATHS, CREATURE_TYPES
+from growth import GROW_DISHES, GROW_LIFE
 import midibox
 
 crashlog.step("dependencies imported")
@@ -124,6 +127,11 @@ CC_MAP = {
     56: ("def_life", 0.0, float(len(DEFORM_LIFE) - 1)),
     57: ("def_audio", 0.0, 1.0),
     58: ("frac_dive", 0.0, 1.0),
+    59: ("crea_type", 0.0, float(len(CREATURE_TYPES) - 1)),
+    60: ("crea_pace", 0.0, 1.0),
+    61: ("crea_kick", 0.0, 1.0),
+    62: ("grow_rate", 0.0, 1.0),
+    63: ("grow_life", 0.0, float(len(GROW_LIFE) - 1)),
 }
 
 # Value ranges for every MIDI-mappable parameter. This is also the
@@ -139,6 +147,9 @@ PARAM_RANGES.update({
     "tilt_x": (0.0, 1.0), "tilt_y": (0.0, 1.0), "tumble": (0.0, 1.0),
     "persp": (0.0, 1.0),
     "chase_amt": (0.0, 1.0), "chase_speed": (0.0, 1.0),
+    "crea_path": (0.0, float(len(CREA_PATHS) - 1)),
+    "grow_dish": (0.0, float(len(GROW_DISHES) - 1)),
+    "grow_swell": (0.0, 1.0), "grow_drift": (0.0, 1.0),
 })
 
 
@@ -146,7 +157,7 @@ PARAM_RANGES.update({
 # setting a value, a rising edge (value >= 64) fires a callback. The web
 # UI and MIDI both address these by name so LEARN works identically.
 ACTION_KEYS = ("act_pause", "act_stop_spin", "act_blank", "act_disarm",
-               "act_def_seed", "act_def_heal", "act_xfade")
+               "act_def_seed", "act_def_heal", "act_xfade", "act_grow_seed")
 MIDI_ALLOWED = frozenset(PARAM_RANGES) | frozenset(ACTION_KEYS)
 
 
@@ -181,7 +192,8 @@ def _register_actions(engine, holder):
                     # decay on the custom shape: a pad that plants a seed,
                     # and one that heals everything back to intact
                     "act_def_seed": engine.add_deform_seed,
-                    "act_def_heal": engine.deform_heal})
+                    "act_def_heal": engine.deform_heal,
+                    "act_grow_seed": engine.new_growth})
     return actions, toggles
 
 
@@ -707,39 +719,248 @@ def _bundled_portaudio_fallback():
     ctypes.util.find_library = find_library
 
 
-class AudioAnalyzer:
-    """Grabs the default input device; publishes rms/bass/mid/high + waveform."""
+def audio_label(name):
+    """A readable name for an input. PulseAudio and PipeWire hand out their
+    internal ones: alsa_input.usb-Focusrite_Scarlett_2i2-00.analog-stereo."""
+    m = re.match(r"^(alsa|bluez)_(input|output|source|sink)\.(.+)$", name)
+    if not m:
+        return name
+    body, monitor = m.group(3), False
+    if body.endswith(".monitor"):
+        body, monitor = body[:-len(".monitor")], True
+    dev, _, profile = body.rpartition(".")
+    dev, profile = (dev, profile) if dev else (profile, "")
+    if dev.startswith("usb-"):
+        dev = "USB: " + re.sub(r"-\d+$", "", dev[4:]).replace("_", " ").strip()
+    elif dev.startswith("pci-"):
+        dev = "built-in"
+    label = dev + (f" ({profile.replace('-', ' ')})" if profile else "")
+    return f"what this computer plays: {label}" if monitor else label
 
-    def __init__(self, samplerate=44100, blocksize=1024):
+
+class AudioAnalyzer:
+    """Captures one audio input; publishes rms/bass/mid/high + waveform.
+
+    The input is chosen in Settings by name ("" = the system default) and can
+    be changed while running. Every call into PortAudio happens on one worker
+    thread: opening a device can take seconds, so neither the render loop nor
+    the web thread may do it, and on Windows a stream has to be opened by the
+    thread that initialised the library.
+
+    If the chosen input is missing, the system default is used instead and
+    `status` says so. If a running input goes quiet altogether (unplugged),
+    the worker looks for it again every RETRY_S, and while it is standing in
+    for a missing one, every RETURN_S: looking costs a short gap in the audio,
+    which hardly matters when it is the wrong audio.
+    """
+
+    STALL_S = 3.0     # no audio blocks for this long = the device has gone
+    RETRY_S = 5.0
+    RETURN_S = 30.0
+    # Peak followers never fall below this. Without a floor the automatic
+    # gain turns the hiss of an idle line-in up until it fills the scale and
+    # the visuals dance to nothing. About -70 dBFS of white noise.
+    FLOOR = 0.005
+    # One card shows up once per host API. List each once, through the API
+    # that shares the card with other programs.
+    APIS = ("PulseAudio", "Windows WASAPI", "Core Audio")
+    VIRTUAL = ("default", "sysdefault", "pulse", "pipewire", "default source",
+               "default sink", "dmix", "samplerate", "speexrate", "upmix",
+               "vdownmix", "lavrate", "jack", "a52")
+
+    def __init__(self, want="", blocksize=1024):
         self.data = None
+        self.stream = None
+        self.want = want or ""       # chosen input, "" = system default
+        self.using = None            # the one actually open, None = none
+        self.devices = []            # [{"name":.., "label":..}] for the UI
+        self.status = "starting"
+        self.samplerate = 44100
+        self.blocksize = blocksize
         self._lock = threading.Lock()
+        self._last = 0.0             # monotonic time of the last block
+        self._opened = 0.0           # ... and of the last _open()
+        self._missing = False        # the default is standing in for `want`
+        self._wake = threading.Event()
+        self._rescan = False
+        self._closing = False
+        self._thread = threading.Thread(target=self._work, name="audio",
+                                        daemon=True)
+        self._thread.start()
+
+    # ------------------------------------------------- any thread
+    def select(self, name):
+        """Switch to an input by name; "" for the system default."""
+        self.want = name or ""
+        self._wake.set()
+
+    def rescan(self):
+        """Look for newly plugged inputs, then reopen the chosen one."""
+        self._rescan = True
+        self._wake.set()
+
+    def get(self):
+        # A stopped input must not leave its last beat held on the visuals.
+        if time.monotonic() - self._last > 0.5:
+            return None
+        with self._lock:
+            return self.data
+
+    def state(self):
+        d = self.get()
+        return {"want": self.want, "using": self.using,
+                "devices": self.devices, "status": self.status,
+                "level": round(min(1.0, d["rms"]), 4) if d else 0.0}
+
+    def close(self):
+        # The laser is already blanked when this runs. A wedged sound driver
+        # must not hang the exit, so wait a moment and leave it.
+        self._closing = True
+        self._wake.set()
+        self._thread.join(2.0)
+
+    # ------------------------------------------------- worker thread
+    def _work(self):
         _bundled_portaudio_fallback()
         try:
             import sounddevice as sd
         except ImportError:
-            print("[audio] sounddevice not installed — audio disabled")
-            self.stream = None
+            self._say("sounddevice not installed — audio disabled")
             return
         except Exception as e:
             # sounddevice raises OSError at import when the PortAudio shared
             # library is missing. Audio is optional: lose it, keep running.
-            print(f"[audio] {e} — audio disabled "
-                  "(on Linux: sudo apt install libportaudio2)")
-            self.stream = None
+            self._say(f"{e} — audio disabled "
+                      "(on Linux: sudo apt install libportaudio2)")
             return
-        self.samplerate = samplerate
+        self._list(sd)
+        self._open(sd)
+        while True:
+            fired = self._wake.wait(1.0)
+            self._wake.clear()
+            try:
+                if self._closing:
+                    self._shut()
+                    return
+                quiet = time.monotonic() - self._last
+                if self._rescan or fired:
+                    if self._rescan:
+                        self._rescan = False
+                        self._refresh(sd)
+                    self._open(sd)
+                elif quiet > (self.STALL_S if self.stream else self.RETRY_S):
+                    if self.stream:
+                        self._say("input stopped (unplugged?) — looking for it")
+                    self._refresh(sd)
+                    self._open(sd)
+                elif (self._missing and time.monotonic() - self._opened
+                        > self.RETURN_S):
+                    self._refresh(sd)
+                    self._open(sd)
+            except Exception as e:
+                # this thread must outlive anything a sound driver does
+                self._shut()
+                self._say(f"audio error: {e}")
+
+    def _say(self, text):
+        if text != self.status:
+            print(f"[audio] {text}")
+        self.status = text
+
+    def _shut(self):
+        st, self.stream, self.using = self.stream, None, None
+        if st:
+            try:
+                st.abort()
+                st.close()
+            except Exception:
+                pass
+        with self._lock:
+            self.data = None         # also forgets the old input's levels
+
+    def _refresh(self, sd):
+        """PortAudio reads the device list once, when it starts; seeing a new
+        one means restarting it, and that needs the stream closed."""
+        self._shut()
+        sd._terminate()
+        sd._initialize()
+        self._list(sd)
+
+    def _inputs(self, sd):
+        """[(index, name)] of the real inputs, one entry per card."""
+        apis = [a["name"] for a in sd.query_hostapis()]
+        found = [(i, d["name"], apis[d["hostapi"]])
+                 for i, d in enumerate(sd.query_devices())
+                 if d["max_input_channels"] > 0]
+        best = next((a for a in self.APIS if any(f[2] == a for f in found)),
+                    None)
+        out, seen = [], set()
+        for i, name, api in found:
+            if best and api != best:
+                continue
+            if name.lower() in self.VIRTUAL or name in seen:
+                continue
+            seen.add(name)
+            out.append((i, name))
+        return out
+
+    def _list(self, sd):
         try:
-            self.stream = sd.InputStream(
-                channels=1, samplerate=samplerate, blocksize=blocksize,
-                callback=self._cb)
-            self.stream.start()
-            print("[audio] capturing from default input device")
+            self.devices = [{"name": n, "label": audio_label(n)}
+                            for _i, n in self._inputs(sd)]
         except Exception as e:
-            print(f"[audio] could not open input: {e} — audio disabled")
-            self.stream = None
+            self.devices = []
+            self._say(f"could not list inputs: {e}")
+
+    @staticmethod
+    def _base(name):
+        """The name without ALSA's card number, which changes on a replug."""
+        return re.sub(r"\s*\(hw:\d+,\d+\)$", "", name)
+
+    def _open(self, sd):
+        self._shut()
+        self._opened = time.monotonic()
+        want, index = self.want, None
+        if want:
+            inputs = self._inputs(sd)
+            index = next((i for i, n in inputs if n == want), None)
+            if index is None:
+                index = next((i for i, n in inputs
+                              if self._base(n) == self._base(want)), None)
+        self._missing = bool(want) and index is None
+        for idx in ([index, None] if index is not None else [None]):
+            try:
+                info = sd.query_devices(idx, "input")
+                # The device's own rate: shared-mode Windows devices refuse
+                # any other. Two channels at most, mixed to one, so a line-in
+                # with only one side wired still counts.
+                rate = int(info["default_samplerate"] or 44100)
+                chans = max(1, min(2, int(info["max_input_channels"])))
+                self.samplerate = rate
+                st = sd.InputStream(device=idx, channels=chans,
+                                    samplerate=rate, blocksize=self.blocksize,
+                                    callback=self._cb)
+                self._last = time.monotonic()
+                st.start()
+            except Exception as e:
+                self._last = time.monotonic()      # next try after RETRY_S
+                which = ("the input" if idx is not None
+                         else "the system default input")
+                self._say(f"could not open {which}: {e}")
+                self._missing = self._missing or idx is not None
+                continue
+            self.stream = st
+            name = info["name"] if idx is not None else ""
+            self.using = name
+            label = audio_label(name) if name else "system default"
+            self._say(f"listening to {label}" + (
+                f" — {audio_label(want)} is not available"
+                if self._missing else ""))
+            return
 
     def _cb(self, indata, frames, t, status):
-        mono = indata[:, 0].astype(np.float32)
+        self._last = time.monotonic()
+        mono = indata.mean(axis=1).astype(np.float32)
         spec = np.abs(np.fft.rfft(mono * np.hanning(len(mono))))
         freqs = np.fft.rfftfreq(len(mono), 1.0 / self.samplerate)
 
@@ -757,20 +978,11 @@ class AudioAnalyzer:
             prev = self.data
             for k in ("bass", "mid", "high"):
                 peak_key = "_pk_" + k
-                pk = prev[peak_key] if prev else 1e-6
-                pk = max(d[k], pk * 0.995, 1e-6)
+                pk = prev[peak_key] if prev else self.FLOOR
+                pk = max(d[k], pk * 0.995, self.FLOOR)
                 d[peak_key] = pk
                 d[k] = min(1.0, d[k] / pk)
             self.data = d
-
-    def get(self):
-        with self._lock:
-            return self.data
-
-    def close(self):
-        if self.stream:
-            self.stream.stop()
-            self.stream.close()
 
 
 class Preview:
@@ -1229,7 +1441,8 @@ def main():
     midi = MidiInput(engine, args.midi, bank=bank, ilda_lib=ilda_lib,
                      settings=settings)
     engine.on_load = midi._caught.clear   # re-arm soft takeover on any load
-    audio = None if args.no_audio else AudioAnalyzer()
+    audio = None if args.no_audio else AudioAnalyzer(
+        str(settings.get("audio_input", "") or ""))
 
     web = None
     crashlog.step("settings and banks loaded")
@@ -1237,7 +1450,8 @@ def main():
         from webui import WebUI
         web = WebUI(engine, port=args.web_port, bank=bank,
                     ilda_lib=ilda_lib, vec=vec, settings=settings,
-                    midi=midi, geom=geom, mask=mask, mask_bank=mask_bank)
+                    midi=midi, geom=geom, mask=mask, mask_bank=mask_bank,
+                    audio=audio)
 
     # ---- output backend + safety layer ----
     # Literal if/elif with direct imports so PyInstaller can trace them;
@@ -1259,7 +1473,6 @@ def main():
                 hint = helios_usb_hint()
                 if not hint:
                     raise
-                import re
                 m = re.search(r"\((-?\d+) device", str(e))
                 if m is None:
                     raise RuntimeError(f"{hint} [{e}]") from e
@@ -1352,7 +1565,7 @@ def main():
                 engine.n_points = eff_points   # engine.frame() reads this
 
             vec.tick()
-            a = audio.get() if (audio and audio.data) else None
+            a = audio.get() if audio else None
             t_r = time.monotonic()
             frame = engine.frame(dt, a)
             render_s = time.monotonic() - t_r

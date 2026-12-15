@@ -265,6 +265,14 @@ engine is built to avoid one:
   an endless dive, detail outside the view is not built at all. A Julia
   set's level is held above the point where it would split into separate
   pieces, so it stays one loop.
+- **Creatures and the growth shape are single closed curves**, resampled by
+  arc length like the fluid. Neither can shrink to a point: the growth
+  withers no further than the ring it starts from, and a creature has a body
+  whatever its faders say. Both are eased in from the edge of the field
+  rather than clipped to it, so no run of samples piles up there. The
+  jellyfish's CROSS path is the exception: it really does leave, so there
+  everything outside the field is blanked, as for any shape, and it only
+  changes sides while all of it is outside and dark.
 - **Decay on the custom shape is bounded and re-spaced.** Drip and fray
   change the outline's shape, so it is resampled by arc length afterwards.
   Shatter moves each piece rigidly, and the blanked travel across each crack

@@ -125,10 +125,11 @@ If you are reporting a problem, send this file.
 
 ### Shapes
 
-Thirteen generated shapes plus four external sources (ILDA, vectoriser,
+Fifteen generated shapes plus four external sources (ILDA, vectoriser,
 text, and a hand-drawn custom polygon — covered under *Sources* below).
 
-Shapes with settings of their own (wave, scope, 3d, and the four sources)
+Shapes with settings of their own (wave, scope, 3d, fractal, creature,
+growth, and the four sources)
 show them in the **Parameters** panel, at the top of the last column, titled
 with the shape's name. It shows only the current shape's settings, and
 disappears for shapes that have none: those use just ratio A, ratio B and
@@ -137,7 +138,7 @@ the webcam), pick its shape button first. Dropping a `.ild` file or an image
 anywhere on the page still works from any shape.
 The maths shapes — lissajous,
 rose, hypotrochoid, wave, harmonograph, polygon, scope, superformula,
-maurer, knot, 3d, fluid and fractal — share the
+maurer, knot, 3d, fluid, fractal, creature and growth — share the
 ratio A / ratio B / morph controls, which each shape interprets in its
 own way.
 
@@ -297,6 +298,70 @@ part on screen.
 Selecting `fractal` stops spin, as text and ILDA do: the tree and the
 Mandelbrot have a right way up.
 
+**Creature** (Parameters panel): an animal that swims, drawn as one
+unbroken outline. Nothing that trails is animated directly: it follows
+where the body was a moment ago, which is what makes it look alive.
+
+- **Jellyfish**: ratio A is the number of tentacles, ratio B their length,
+  and morph how loosely they trail. From three tentacles up, the middle
+  ones are the thicker, ruffled mouth arms.
+- **Eel**: ratio A is the number of waves along its body, ratio B its
+  length, and morph how tightly it turns. It roams the field and turns back
+  before the edge.
+
+The jellyfish has three paths. **STAY** bobs in the middle. **ROAM** swims
+about the field and turns back before the edge. **CROSS** swims right across
+and out of one side, then comes back in from it at another height; the beam
+is dark for a moment while it is out of sight. In both it goes where each
+squeeze of the bell pushes it, so swim pace and kick set its speed. The
+**size** fader sets the animal, not the journey: turn it down for a small
+jellyfish with the whole field to swim in. CROSS is at its best with rotate
+at zero; turned, it stays out of sight for a few seconds between passes.
+
+**Swim pace** is how fast it swims on its own. **Kick** (a fader, and an
+oscillator and audio target) is the one for music: it squeezes the
+jellyfish's bell, and the squeeze is what pushes it along; for the eel it is
+a burst of speed. Route bass to *creature kick* in the Audio panel and it
+swims to the beat. At pace 0, only the kick makes it swim.
+
+Selecting `creature` stops spin, as for the fractals.
+
+**Growth** (Parameters panel): one closed line that keeps getting longer.
+It may not touch itself and it may not leave the field, so it folds: a ring,
+then a ruffle, then fingers, then something like brain coral.
+
+- **Ratio A** is how fine the folds are.
+- **Ratio B** is the symmetry. At 1 it grows wild. From 2 to 12 it grows
+  that many matching arms, like an anemone or a coral flower. Changing it
+  relaxes the figure back to a ring and starts again, so the oscillator and
+  audio don't reach it here.
+- **Morph** runs from thin coral fingers with space around them to fat lobes
+  with narrow gaps.
+- **Growth rate** works like spin: 0.50 is stopped, above it grows, below it
+  withers back toward the ring. At full speed it fills the field in about
+  nine seconds; at the default 0.65, in about thirty. It is an oscillator
+  and audio target: set it to 0.50 and route bass to *growth rate*, and it
+  grows only on the beat.
+- **CYCLE** grows, holds, withers and starts again. **HOLD** fills the field
+  and stays, still drifting gently.
+- **The dish** is what it grows inside: **round**, **square**, **heart**,
+  **star**, or **drawn**, which is the outline you drew for the custom shape
+  (until there is one, it uses the round dish). The shape shows best with
+  fine folds, ratio A 8 and up. Symmetry needs the round dish; ratio B does
+  nothing in the others. Changing dish starts the growth again.
+- **Swell** fattens every fold and narrows the gaps. It changes only what is
+  drawn, not the growth, so it suits a beat: route bass to *growth swell*
+  and the whole figure throbs.
+- **Drift** is how much it stirs: 0 is still, 0.50 gentle, 1 restless.
+- **NEW SEED** starts a different growth. The seed is saved with a pattern,
+  so a pattern always grows the same way. It can be put on a MIDI pad.
+
+It is a simulation, like the fluid: PAUSE freezes it, and recalling a
+pattern starts it from the ring. It is also one of the dearer shapes, at
+about 1 ms a frame, with peaks of around 10 ms at ratio A 12. If a
+fold ever does pass through another, which hard modulation of ratio A can
+cause, the figure notices, relaxes to a ring and grows again.
+
 ### Effects
 
 Three effects in the Effects panel (column 2). All are off at their
@@ -351,8 +416,8 @@ under *Position & geometry*).
 **Oscillator (LFO)** (top of column 3): a low-frequency oscillator that
 sweeps one parameter over time, for hands-free movement. Pick a
 **target** (morph, size, hue, ratio A/B, spin, position, dup spread,
-dotify, ripple, tilt y, comet, falloff, fractal zoom, decay amount or
-decay spread) and a **wave** (sine, triangle, square, saw, or random
+dotify, ripple, tilt y, comet, falloff, fractal zoom, decay amount, decay
+spread, creature kick, growth rate or growth swell) and a **wave** (sine, triangle, square, saw, or random
 sample-and-hold), then set **rate**, **depth** and **dropoff**. The LFO
 moves the target *around its current fader value* rather than
 overwriting it, so the fader still sets the centre and the oscillator
@@ -376,16 +441,16 @@ ramps and restarts. Depth means the same total travel in both polarities,
 so switching does not change how far the parameter moves, only where it
 moves from.
 
-**Audio reactivity**: capture comes from the default input device (mic,
-or a loopback/monitor source — in `pavucontrol` set the recording source
-to "Monitor of …" to react to whatever's playing). Levels are adaptively
+**Audio reactivity**: capture comes from the system's default input
+until you choose another under **Settings → Audio input** (see
+[Settings](#settings)). Levels are adaptively
 normalised, so it works without gain fiddling. Each frequency band —
 bass, mid, high — has a **destination dropdown** in the Audio panel
 selecting which parameter it drives. Defaults are bass→size, mid→morph,
 high→brightness, but you can point any band at size, morph, brightness,
 hue, spin, dup spread, dotify, X/Y position, ratio A, ripple, comet,
-perspective, falloff, fractal zoom, decay amount or decay spread, or
-*off*. Note the modulation only pushes a value
+perspective, falloff, fractal zoom, decay amount, decay spread, creature
+kick, growth rate or growth swell, or *off*. Note the modulation only pushes a value
 *up* from where its fader sits, so a destination whose fader is already at
 maximum has nowhere to go — falloff in particular defaults to 1.0, so pull
 it down before routing a band at it.
@@ -834,7 +899,7 @@ are unstable over WiFi and the app warns if it finds itself on it.
 ### Settings
 
 **Settings** (button in the header): a modal with runtime engine settings
-— points per frame, scan rate (pps), crossfade time, the
+— the audio input, points per frame, scan rate (pps), crossfade time, the
 projector-orientation flips and whether the
 [Performance](#performance) panel is shown, all adjustable live without
 restarting —
@@ -842,6 +907,15 @@ plus projection geometry and the custom **MIDI mapping** table. Every
 parameter is listed with its current binding; hit LEARN and move a
 control to bind it. Custom bindings are highlighted, steal the CC from
 whatever had it, and × returns a row to its default.
+
+**Audio input** picks what the visuals listen to: *system default*, a line
+in, a USB sound card, and on Linux also *what this computer plays*, for
+music from the same machine. The **level** bar shows sound arriving and
+**status** says which input is really in use. Plugged something in since the
+app started? Press **LOOK FOR NEW INPUTS**. If the chosen input is missing,
+the system default stands in and the app looks for the right one every 30
+seconds. Windows and macOS don't list the computer's own sound as an input;
+there it takes a loopback driver.
 
 Each fader row also has an **encoder mode** for how its CC is
 interpreted — important for rotary encoders:
@@ -923,6 +997,8 @@ live in `docs/` and `scripts/`.
 - `fluid.py` — the vortex simulation behind the `fluid` shape
 - `fractal.py` — the `fractal` shape: Koch, tree, and the Mandelbrot
   equipotential tracer
+- `creature.py` — the `creature` shape: the jellyfish and the eel
+- `growth.py` — the differential growth simulation behind the `growth` shape
 - `deform.py` — decay (drip, dissolve, shatter, fray) for the custom shape
 - `helios.py` — ctypes wrapper for the Helios SDK
 - `libHeliosDacAPI.so` — Helios SDK shared library, built for x86-64

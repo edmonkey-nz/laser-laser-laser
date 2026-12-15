@@ -8,15 +8,18 @@ blanking, which keeps the Helios pipeline simple and the beam bright.
 
 import numpy as np
 
+import creature
 import deform
 import fractal
+import growth
 from fluid import FluidField
 
 TWO_PI = 2.0 * np.pi
 
 SHAPE_NAMES = ["lissajous", "rose", "hypotrochoid", "wave", "harmonograph",
                "polygon", "scope", "ilda", "vector", "text", "custom",
-               "superformula", "maurer", "knot", "3d", "fluid", "fractal"]
+               "superformula", "maurer", "knot", "3d", "fluid", "fractal",
+               "creature", "growth"]
 # NOTE: append only. The index is p["shape"], is persisted in patterns.json
 # and is bound to MIDI notes from NOTE_SHAPE_BASE — inserting mid-list
 # silently rewrites the shape of every saved pattern.
@@ -699,7 +702,8 @@ SCOPE_MODES = ["waveform", "vu meter", "spectrum", "radial", "xy"]
 LFO_TARGETS = ["morph", "size", "hue", "ratio_a", "ratio_b", "spin",
                "pos_x", "pos_y", "dup_spread", "dotify",
                "warp_amt", "tilt_y", "chase_amt", "dup_scale",
-               "frac_zoom", "def_amt", "def_spread"]
+               "frac_zoom", "def_amt", "def_spread",
+               "crea_kick", "grow_rate", "grow_swell"]
 LFO_WAVES = ["sine", "triangle", "square", "saw", "random"]
 
 # audio band routing: each band (bass/mid/high) can drive one destination.
@@ -708,7 +712,8 @@ LFO_WAVES = ["sine", "triangle", "square", "saw", "random"]
 AUDIO_DESTS = ["off", "size", "morph", "brightness", "hue", "spin",
                "dup_spread", "dotify", "pos_x", "pos_y", "ratio_a",
                "warp_amt", "chase_amt", "persp", "dup_scale",
-               "frac_zoom", "def_amt", "def_spread"]
+               "frac_zoom", "def_amt", "def_spread",
+               "crea_kick", "grow_rate", "grow_swell"]
 
 # waveform sub-shapes for the "wave" shape (item 6)
 WAVE_TYPES = ["sine", "triangle", "saw", "square", "pulse"]
@@ -725,6 +730,8 @@ PARAM_BOUNDS = {
     "tilt_x": (0.0, 1.0), "tilt_y": (0.0, 1.0), "persp": (0.0, 1.0),
     "chase_amt": (0.0, 1.0), "dup_scale": (0.0, 1.0),
     "frac_zoom": (0.0, 1.0), "def_amt": (0.0, 1.0), "def_spread": (0.0, 1.0),
+    "crea_kick": (0.0, 1.0), "grow_rate": (0.0, 1.0),
+    "grow_swell": (0.0, 1.0),
 }
 
 # Decay audio hits: the bass level that counts as a hit, the level it must
@@ -970,6 +977,18 @@ class ShapeEngine:
             "frac_type": 0.0,   # index into fractal.FRACTAL_TYPES
             "frac_zoom": 0.0,   # dive into the figure (0 = whole figure)
             "frac_dive": 0.5,   # continuous dive speed, bipolar: 0.5 stopped
+            # creature shape (creature.py)
+            "crea_type": 0.0,   # index into creature.CREATURE_TYPES
+            "crea_pace": 0.4,   # how fast it swims (0 = only the kick moves it)
+            "crea_kick": 0.0,   # squeeze the bell / burst of speed
+            "crea_path": 0.0,   # index into creature.CREA_PATHS
+            # growth shape (growth.py)
+            "grow_rate": 0.65,  # bipolar: 0.5 stopped, below it withers
+            "grow_life": 1.0,   # index into growth.GROW_LIFE
+            "grow_dish": 0.0,   # index into growth.GROW_DISHES
+            "grow_swell": 0.0,  # how fat the folds are drawn
+            "grow_drift": 0.5,  # how much it stirs; 0 still, 0.5 gentle
+            "grow_seed": 0.0,   # which growth: NEW SEED picks another
             # decay effect on the custom shape (deform.py). Inert until a
             # seed is placed, so these defaults are set for what a first
             # seed should do, not to be off.
@@ -1021,6 +1040,10 @@ class ShapeEngine:
         # in __init__: it is the one shape carrying a simulation, and a
         # session that never selects it should never pay for one.
         self.fluid = None
+        # The swimming creatures and the growing line: state, like the fluid,
+        # and built on first use for the same reason.
+        self.creature = None
+        self.growth = None
         # Rows the "landscape" shape has flown, wrapped at LAND_PERIOD.
         # (landscape is not registered at present; see its section.)
         # Accumulated rather than derived from phase so that changing the
@@ -1052,7 +1075,9 @@ class ShapeEngine:
                 "lfo_target", "lfo_wave", "lfo_uni",
                 "wave_type", "aud_bass_dest", "aud_mid_dest", "aud_high_dest",
                 "size_link", "fx_on", "dup_on", "lfo_on",
-                "frac_type", "def_mode", "def_life", "def_audio"}
+                "frac_type", "def_mode", "def_life", "def_audio",
+                "crea_type", "crea_path", "grow_life",
+                "grow_dish", "grow_seed"}
 
     @staticmethod
     def random_params():
@@ -1077,6 +1102,16 @@ class ShapeEngine:
             "prim3d": float(_r.randint(0, len(PRIM3D_NAMES) - 1)),
             "frac_type": float(_r.randint(0, len(fractal.FRACTAL_TYPES) - 1)),
             "frac_zoom": round(_r.choice([0, 0, 0, _r.uniform(0.1, 0.5)]), 3),
+            "crea_type": float(_r.randint(
+                0, len(creature.CREATURE_TYPES) - 1)),
+            "crea_pace": round(_r.uniform(0.25, 0.7), 3),
+            "crea_path": float(_r.randint(0, len(creature.CREA_PATHS) - 1)),
+            "grow_rate": round(_r.uniform(0.6, 0.9), 3),
+            # not the drawn dish: there may be nothing drawn
+            "grow_dish": float(_r.choice(
+                [0, 0, _r.randint(0, growth.DRAWN - 1)])),
+            "grow_swell": round(_r.choice([0, 0, _r.random()]), 3),
+            "grow_seed": float(_r.randint(0, 999)),
             # position roughly centred
             "pos_x": round(_r.uniform(0.4, 0.6), 3),
             "pos_y": round(_r.uniform(0.4, 0.6), 3),
@@ -1132,7 +1167,8 @@ class ShapeEngine:
         oscillators, the 3D tumble, the shape phase that drives the ripple
         and the comet, the oscillator's own phase, and the fluid
         simulation — whose vortices and loop are motion state exactly like
-        the accumulators above. None of them are
+        the accumulators above — along with the creatures and the growth,
+        for the same reason. None of them are
         stored in a pattern, so without this a recalled pattern renders at
         whatever attitude the session happened to have reached — a figure
         saved with spin stopped and a deliberate `rotate` offset came back
@@ -1152,6 +1188,10 @@ class ShapeEngine:
         self.frac_dive = 0.0
         if self.fluid is not None:
             self.fluid.reset()
+        if self.creature is not None:
+            self.creature.restart()
+        if self.growth is not None:
+            self.growth.restart()
         # Decay seeds start over, so a recalled pattern decays from intact.
         self.deform_heal()
 
@@ -1182,7 +1222,9 @@ class ShapeEngine:
             name = SHAPE_NAMES[int(value) % len(SHAPE_NAMES)]
             prev = SHAPE_NAMES[int(self.p.get("shape", 0)) % len(SHAPE_NAMES)]
             # The fractal joins them: a tree and the Mandelbrot have an up.
-            if name in ("text", "ilda", "vector", "fractal") and name != prev:
+            # So does a jellyfish.
+            if name in ("text", "ilda", "vector", "fractal", "creature") \
+                    and name != prev:
                 self.p["spin"] = 0.5
         self.p[key] = value
         if self._trans:
@@ -1303,6 +1345,13 @@ class ShapeEngine:
                           float(np.clip(y, -1.0, 1.0))])
         self.custom_points = clean
 
+    def new_growth(self):
+        """Grow a different one. The seed is a parameter, so a pattern saves
+        the growth it was showing."""
+        old = int(self.p.get("grow_seed", 0))
+        self.set_param("grow_seed",
+                       float((old + int(np.random.randint(1, 1000))) % 1000))
+
     # ---- decay seeds (deform.py) ----
     def set_deform_seeds(self, us):
         """Install a seed list (u values, 0..1). A seed already present at
@@ -1349,6 +1398,23 @@ class ShapeEngine:
             elif bass < DEF_HIT_OFF:
                 self._def_bass_hi = False
         self.deform_clock += dt
+
+    def _creature_field(self, p, size, size_y, count):
+        """The projection field as a travelling creature sees it: how far it
+        goes from its middle, and where that middle is, in the creature's own
+        units. Size, rotate, position, sweep and the duplicator's ring are
+        applied after it is drawn, so they are undone here. Where that is not
+        exact it errs outward: too far only costs a moment of dark, too near
+        and it would vanish while still in view."""
+        a = self.rot + p.get("rotate", 0.0) * TWO_PI
+        c, s = np.cos(a), np.sin(a)
+        turned = abs(c) + abs(s)
+        ring = 0.8 * p["dup_spread"] if count > 1 else 0.0
+        reach = [(1.0 + 0.9 * p["sweep_" + k] + ring) * turned / sz
+                 for k, sz in (("x", size), ("y", size_y))]
+        mx = (0.5 - p["pos_x"]) * 1.8 / size
+        my = (0.5 - p["pos_y"]) * 1.8 / size_y
+        return reach, (mx * c + my * s, my * c - mx * s)
 
     def _frac_zoom(self, kind, p, dt):
         """Zoom factor for the fractal: the zoom fader times the dive.
@@ -1551,6 +1617,21 @@ class ShapeEngine:
                 x, y, fade = fractal.mandelbrot(n, p_mod, zf, self.mandel)
             if fade.min() >= 1.0:
                 fade = None          # nothing blanked: skip the fade path
+        elif name == "creature":
+            if self.creature is None:
+                self.creature = creature.CreatureTank()
+            x, y = _resample_closed(*self.creature.outline(
+                dt, p_mod, *self._creature_field(p_mod, size, size_y, count)),
+                n)
+        elif name == "growth":
+            if self.growth is None:
+                self.growth = growth.GrowthField()
+            # ratio_b from the fader, not p_mod: a change of symmetry starts
+            # the growth over, so an oscillator on it would never let the
+            # figure get past a ring.
+            self.growth.step(dt, dict(p_mod, ratio_b=self.p["ratio_b"]),
+                             self.custom_points)
+            x, y = _resample_closed(*self.growth.loop(), n)
         elif name == "landscape":
             # Stateful for the same reason as fluid: the scroll is
             # accumulated, so it is advanced here and dt=0 freezes it.

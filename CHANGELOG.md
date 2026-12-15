@@ -3,6 +3,46 @@
 All notable changes to this project are documented here. This project
 adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.16.0] — 2026-12-15
+
+### Added
+
+- **A `creature` shape**: a **jellyfish** and an **eel** that swim, each
+  drawn as one unbroken outline. Tentacles and tail follow where the body
+  was a moment ago. Ratio A, ratio B and morph set tentacles, length and
+  looseness (jellyfish), or body waves, length and turning (eel). **Swim
+  pace** sets how fast it swims by itself. **Kick** squeezes the bell or
+  gives a burst of speed: route bass to it and the creature swims to the
+  music. The jellyfish can **STAY** in the middle, **ROAM** the field, or
+  **CROSS** it, out of one side and back in again.
+- **A `growth` shape**: one closed line that keeps lengthening and folds
+  itself into coral. Ratio A is how fine the folds are, ratio B the symmetry
+  (1 wild, 2–12 matching arms), morph thin fingers to fat lobes. **Growth
+  rate** runs both ways: above 0.50 it grows, below it withers. **CYCLE**
+  grows and withers in turn; **HOLD** stays full. It can grow in a round,
+  square, heart or star dish, or inside the outline drawn for the custom
+  shape. **Swell** fattens the folds, **drift** stirs them, and **NEW SEED**
+  grows a different one.
+- **An audio input chooser** in Settings: line in, a USB sound card, or
+  (where the system offers it) what the computer itself is playing. It shows
+  the level and what it is listening to. The choice is remembered. If the
+  input is missing the system default stands in, and the app goes back to
+  the chosen one when it returns.
+- Four more starter patterns: fluid, koch, morpha and radar.
+- New oscillator and audio targets: creature kick, growth rate and growth
+  swell.
+- MIDI CCs 59–63 for the main new parameters; creature path, growth dish,
+  swell, drift and NEW SEED can be learned. All have knob box labels.
+
+### Changed
+
+- Audio is captured at the device's own sample rate, and both channels of a
+  stereo input count, so a line in with only one side connected works.
+- Near silence no longer drives the visuals: the automatic gain has a floor,
+  where it used to turn input hiss up until it filled the scale.
+- An audio input that stops (unplugged) now reads as silence. Its last level
+  used to stay held on the visuals.
+
 ## [1.15.0] — 2026-12-14
 
 ### Added
